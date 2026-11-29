@@ -1,0 +1,13 @@
+# Core MonitorEngine (Stage 2)
+psutil>=6.1.0
+nvidia-ml-py>=12.560.0
+
+# Development & testing
+pytest>=8.3.0
+ruff>=0.8.0
+
+# Planned for later stages (not installed yet):
+# Stage 3 (Sensors): pythonnet>=3.0.4 (LibreHardwareMonitorLib)
+# Stage 4 (Windows Service & ETW): pywin32>=308, pywintrace (or ctypes TDH)
+# Stage 6 (Dashboard): PySide6>=6.8.0, pyqtgraph>=0.13.7
+# Stage 7 (Build): pyinstaller>=6.11.0

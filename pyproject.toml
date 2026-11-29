@@ -1,0 +1,27 @@
+[project]
+name = "windows-system-monitor"
+version = "0.2.0"
+description = "Continuous Windows hardware, process, thermal, and startup diagnostics system"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "psutil>=6.1.0",
+    "nvidia-ml-py>=12.560.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+    "ruff>=0.8.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 110
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+ignore = ["SIM105"]

@@ -1,0 +1,53 @@
+{
+  "engine": {
+    "sample_interval_seconds": 2.0,
+    "process_sample_interval_seconds": 2.0,
+    "flush_interval_seconds": 5.0,
+    "max_buffered_samples": 30,
+    "process_top_n": 30,
+    "process_cpu_threshold_percent": 1.0,
+    "process_ram_threshold_mb": 100.0,
+    "process_io_threshold_kb_s": 256.0,
+    "enable_network_process_mapping": true,
+    "enable_gpu": true,
+    "enable_sensors": true,
+    "enable_asus_atkacpi": true,
+    "atkacpi_timeout_seconds": 1.5,
+    "enable_lhm_optional": false,
+    "lhm_dll_path": "",
+    "enable_event_log": true,
+    "event_log_poll_interval_seconds": 60.0,
+    "event_log_lookback_days": 7,
+    "event_log_core_windows_services": [],
+    "event_log_monitor_services": [],
+    "enable_etw": true,
+    "etw_session_name": "WindowsSystemMonitor_KernelProcess",
+    "etw_stats_interval_seconds": 30.0,
+    "etw_short_lived_threshold_ms": 2500.0,
+    "etw_queue_max_size": 4096
+  },
+  "storage": {
+    "database_path": "data/monitor.db",
+    "retention_days_raw": 7,
+    "retention_days_events": 30,
+    "retention_cleanup_interval_minutes": 60,
+    "max_database_size_mb": 512,
+    "sqlite_busy_timeout_ms": 5000
+  },
+  "alerts": {
+    "cpu_high_percent": 85.0,
+    "ram_high_percent": 90.0,
+    "gpu_temp_high_c": 82.0,
+    "cpu_temp_high_c": 88.0,
+    "temp_spike_delta_c": 12.0,
+    "temp_spike_window_seconds": 15,
+    "disk_high_mb_s": 250.0,
+    "process_cpu_high_percent": 50.0
+  },
+  "logging": {
+    "log_dir": "logs",
+    "level": "INFO",
+    "max_file_size_mb": 5,
+    "backup_count": 5
+  }
+}

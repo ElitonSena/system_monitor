@@ -1,0 +1,230 @@
+{
+  "is_admin": true,
+  "session_id": "8a1fb99475234d11ad790976693ff408",
+  "etw_session_name": "WindowsSystemMonitor_KernelProcess",
+  "etw_owner_guid": "8B6F2E41-9A34-4D7E-B6C1-3F8C2A901E54",
+  "etw_running_during_test": true,
+  "etw_status_during_test": "running",
+  "rundown_received": 273,
+  "final_stats": {
+    "events_received": 285,
+    "events_processed": 285,
+    "etw_events_lost": 0,
+    "etw_buffers_lost": 0,
+    "app_queue_dropped": 0,
+    "short_lived_detected": 6,
+    "active_tracked_processes": 273,
+    "detail": "ok | rundown=273"
+  },
+  "clean_teardown": {
+    "consumer_thread_alive_after_stop": false,
+    "orphan_session_exists_after_stop": false,
+    "orphan_session_guid_after_stop": null,
+    "query_rc_after_stop": 4201,
+    "verified_removed": true
+  },
+  "sqlite_verification": {
+    "quick_check": "ok",
+    "foreign_key_violations": 0,
+    "samples_recorded": 7,
+    "polling_process_snapshots_recorded": 180,
+    "etw_event_counts_by_type": {
+      "created": 6,
+      "short_lived": 6,
+      "terminated": 6
+    },
+    "overhead": {
+      "avg_rss_mb": 46.75,
+      "max_rss_mb": 46.91,
+      "avg_cpu_pct": 0.93
+    }
+  },
+  "spawned_short_procs": [
+    {
+      "label": "cmd_exit",
+      "pid": 26428,
+      "returncode": 0,
+      "wall_ms": 33.25
+    },
+    {
+      "label": "whoami",
+      "pid": 24596,
+      "returncode": 0,
+      "wall_ms": 21.1
+    },
+    {
+      "label": "py_30ms",
+      "pid": 19500,
+      "returncode": 0,
+      "wall_ms": 67.64
+    }
+  ],
+  "matched_test_proc_events": [
+    {
+      "timestamp_utc": "2026-11-29T11:58:10.672Z",
+      "pid": 26428,
+      "ppid": 25744,
+      "name": "cmd.exe",
+      "event_type": "created",
+      "duration_ms": null,
+      "exit_code": null,
+      "process_instance_key": "26428:1795953490672523100:3450",
+      "session_num": 1,
+      "etw_sequence": 3450,
+      "is_preexisting": 0,
+      "provenance": "etw_event",
+      "detail": "etw_v4 parent_seq=3448"
+    },
+    {
+      "timestamp_utc": "2026-11-29T11:58:10.704Z",
+      "pid": 26428,
+      "ppid": 25744,
+      "name": "cmd.exe",
+      "event_type": "terminated",
+      "duration_ms": 31.6,
+      "exit_code": 0,
+      "process_instance_key": "26428:1795953490672523100:3450",
+      "session_num": 1,
+      "etw_sequence": 3450,
+      "is_preexisting": 0,
+      "provenance": "etw_event",
+      "detail": "etw_v2 exit_code=0 cpu_cycles=19749900 io_kb=r:2/w:0"
+    },
+    {
+      "timestamp_utc": "2026-11-29T11:58:10.704Z",
+      "pid": 26428,
+      "ppid": 25744,
+      "name": "cmd.exe",
+      "event_type": "short_lived",
+      "duration_ms": 31.6,
+      "exit_code": 0,
+      "process_instance_key": "26428:1795953490672523100:3450",
+      "session_num": 1,
+      "etw_sequence": 3450,
+      "is_preexisting": 0,
+      "provenance": "etw_event",
+      "detail": "Short-lived ETW process (31.6 ms <= 2500 ms) etw_v2 exit_code=0 cpu_cycles=19749900 io_kb=r:2/w:0"
+    },
+    {
+      "timestamp_utc": "2026-11-29T11:58:11.055Z",
+      "pid": 24596,
+      "ppid": 25744,
+      "name": "whoami.exe",
+      "event_type": "created",
+      "duration_ms": null,
+      "exit_code": null,
+      "process_instance_key": "24596:1795953491055978900:3452",
+      "session_num": 1,
+      "etw_sequence": 3452,
+      "is_preexisting": 0,
+      "provenance": "etw_event",
+      "detail": "etw_v4 parent_seq=3448"
+    },
+    {
+      "timestamp_utc": "2026-11-29T11:58:11.075Z",
+      "pid": 24596,
+      "ppid": 25744,
+      "name": "whoami.exe",
+      "event_type": "terminated",
+      "duration_ms": 19.65,
+      "exit_code": 0,
+      "process_instance_key": "24596:1795953491055978900:3452",
+      "session_num": 1,
+      "etw_sequence": 3452,
+      "is_preexisting": 0,
+      "provenance": "etw_event",
+      "detail": "etw_v2 exit_code=0 cpu_cycles=21529884 io_kb=r:3/w:0"
+    },
+    {
+      "timestamp_utc": "2026-11-29T11:58:11.075Z",
+      "pid": 24596,
+      "ppid": 25744,
+      "name": "whoami.exe",
+      "event_type": "short_lived",
+      "duration_ms": 19.65,
+      "exit_code": 0,
+      "process_instance_key": "24596:1795953491055978900:3452",
+      "session_num": 1,
+      "etw_sequence": 3452,
+      "is_preexisting": 0,
+      "provenance": "etw_event",
+      "detail": "Short-lived ETW process (19.6 ms <= 2500 ms) etw_v2 exit_code=0 cpu_cycles=21529884 io_kb=r:3/w:0"
+    },
+    {
+      "timestamp_utc": "2026-11-29T11:58:11.427Z",
+      "pid": 19500,
+      "ppid": 25744,
+      "name": "python.exe",
+      "event_type": "created",
+      "duration_ms": null,
+      "exit_code": null,
+      "process_instance_key": "19500:1795953491427777900:3454",
+      "session_num": 1,
+      "etw_sequence": 3454,
+      "is_preexisting": 0,
+      "provenance": "etw_event",
+      "detail": "etw_v4 parent_seq=3448"
+    },
+    {
+      "timestamp_utc": "2026-11-29T11:58:11.493Z",
+      "pid": 19500,
+      "ppid": 25744,
+      "name": "python.exe",
+      "event_type": "terminated",
+      "duration_ms": 65.82,
+      "exit_code": 0,
+      "process_instance_key": "19500:1795953491427777900:3454",
+      "session_num": 1,
+      "etw_sequence": 3454,
+      "is_preexisting": 0,
+      "provenance": "etw_event",
+      "detail": "etw_v2 exit_code=0 cpu_cycles=55358256 io_kb=r:55/w:0"
+    },
+    {
+      "timestamp_utc": "2026-11-29T11:58:11.493Z",
+      "pid": 19500,
+      "ppid": 25744,
+      "name": "python.exe",
+      "event_type": "short_lived",
+      "duration_ms": 65.82,
+      "exit_code": 0,
+      "process_instance_key": "19500:1795953491427777900:3454",
+      "session_num": 1,
+      "etw_sequence": 3454,
+      "is_preexisting": 0,
+      "provenance": "etw_event",
+      "detail": "Short-lived ETW process (65.8 ms <= 2500 ms) etw_v2 exit_code=0 cpu_cycles=55358256 io_kb=r:55/w:0"
+    }
+  ],
+  "preexisting_process_stops_sample": [],
+  "etw_stats_rows": [
+    {
+      "timestamp_utc": "2026-11-29T11:58:08.931Z",
+      "session_status": "running",
+      "events_received": 0,
+      "events_processed": 0,
+      "etw_events_lost": 0,
+      "etw_buffers_lost": 0,
+      "app_queue_dropped": 0,
+      "active_tracked_processes": 272,
+      "short_lived_detected": 0,
+      "last_event_utc": null,
+      "last_activity_utc": "2026-11-29T11:58:08.930Z",
+      "detail": "ok"
+    },
+    {
+      "timestamp_utc": "2026-11-29T11:58:20.960Z",
+      "session_status": "stopped",
+      "events_received": 285,
+      "events_processed": 285,
+      "etw_events_lost": 0,
+      "etw_buffers_lost": 0,
+      "app_queue_dropped": 0,
+      "active_tracked_processes": 273,
+      "short_lived_detected": 6,
+      "last_event_utc": "2026-11-29T11:58:11.495Z",
+      "last_activity_utc": "2026-11-29T11:58:20.957Z",
+      "detail": "ok | rundown=273"
+    }
+  ]
+}
