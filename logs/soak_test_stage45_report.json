@@ -1,0 +1,602 @@
+{
+  "stage": "4.5",
+  "is_admin": true,
+  "session_id": "75642a5449324ee9a7ce46c8fc6869d8",
+  "database_path": "C:\\Users\\elito\\OneDrive\\Documentos\\Dev\\system_monitor\\data\\soak_stage45_60min_v2.db",
+  "progress_jsonl_path": "C:\\Users\\elito\\OneDrive\\Documentos\\Dev\\system_monitor\\logs\\soak_test_stage45_progress.jsonl",
+  "started_utc": "2026-11-29T14:49:14.432Z",
+  "started_local": "2026-11-29T11:49:14-03:00",
+  "finished_utc": "2026-11-29T15:49:18.464Z",
+  "finished_local": "2026-11-29T12:49:18-03:00",
+  "duration_target_seconds": 3600.0,
+  "engine_duration_seconds": 3603.87,
+  "duration_actual_seconds": 3604.01,
+  "termination_reason": "completed",
+  "internal_error": null,
+  "retention_protection_in_memory": {
+    "retention_cleanup_interval_minutes": 180,
+    "retention_days_raw": 3650,
+    "retention_days_events": 3650
+  },
+  "checkpoints_recorded": 60,
+  "spawned_short_procs_summary": {
+    "spawned_total": 107,
+    "correlated_both": 107,
+    "created_only": 0,
+    "terminated_only": 0,
+    "unmatched": 0,
+    "capture_rate_pct": 100.0,
+    "raw_pid_only_keys": 117,
+    "pid_reuse_collisions_filtered": 10,
+    "ambiguous_matches": 0,
+    "inconsistent_correlation": false
+  },
+  "teardown": {
+    "consumer_thread_alive_after_stop": false,
+    "orphan_session_exists_after_stop": false,
+    "orphan_session_guid_after_stop": null,
+    "query_rc_after_stop": 4201,
+    "verified_removed": true
+  },
+  "consistency_audit": {
+    "last_checkpoint_vs_final": {
+      "last_checkpoint_index": 60,
+      "last_checkpoint_elapsed_s": 3550.0,
+      "final_elapsed_s": 3604.01,
+      "tail_seconds_after_last_checkpoint": 54.01,
+      "last_checkpoint_buffer_depth": 1,
+      "samples_collected_delta_post_checkpoint": 28,
+      "samples_flushed_delta_post_checkpoint": 29,
+      "events_received_delta_post_checkpoint": 4,
+      "events_processed_delta_post_checkpoint": 4,
+      "short_lived_delta_post_checkpoint": 1,
+      "monotonic_non_decreasing": true,
+      "explanation": "Post-checkpoint deltas reflect ticks collected after the last periodic checkpoint, the final buffer flush, and ETW real-time buffer drain during stop()."
+    },
+    "sqlite_vs_engine": {
+      "engine_samples_collected": 1794,
+      "engine_samples_flushed": 1794,
+      "db_session_samples": 1794,
+      "samples_exact_match": true,
+      "db_etw_stats_final_received": 1053,
+      "db_etw_stats_final_processed": 1053,
+      "engine_etw_final_received": 1053,
+      "engine_etw_final_processed": 1053,
+      "etw_stats_exact_match": true
+    },
+    "etw_event_accounting": {
+      "final_events_received": 1053,
+      "final_events_processed": 1053,
+      "rundown_received": 282,
+      "db_etw_created_rows": 373,
+      "db_etw_terminated_rows": 398,
+      "db_etw_short_lived_rows": 298,
+      "db_derived_process_event_rows": 26,
+      "db_total_process_event_rows": 1095,
+      "reconciled_core_events": 1053,
+      "unaccounted_delta": 0,
+      "short_lived_exact_match": true,
+      "formula": "events_processed == rundown_received + created + terminated (short_lived is derived per terminated <= 5s)"
+    }
+  },
+  "execution": {
+    "status": "APROVADA",
+    "metrics": [
+      {
+        "metric": "termination_status",
+        "value": "completed",
+        "limit": "== 'completed' (no early stop, interruption, or internal error)",
+        "status": "APROVADA",
+        "note": "",
+        "observational": false
+      },
+      {
+        "metric": "duration_fulfillment",
+        "value": 3603.87,
+        "limit": ">= 3420.0s (95% of target 3600.0s)",
+        "status": "APROVADA",
+        "note": "ratio=100.11%, harness_elapsed=3604.01s",
+        "observational": false
+      },
+      {
+        "metric": "checkpoints_completeness",
+        "value": {
+          "recorded": 60,
+          "expected_min": 51,
+          "last_checkpoint_elapsed_s": 3550.0,
+          "min_last_checkpoint_elapsed_s": 3510.0
+        },
+        "limit": "recorded >= 51 and last_checkpoint_elapsed_s >= 3510.0s",
+        "status": "APROVADA",
+        "note": "",
+        "observational": false
+      },
+      {
+        "metric": "harness_loop_continuity",
+        "value": {
+          "max_checkpoint_gap_s": 60.3,
+          "tail_after_last_ckpt_s": 53.87,
+          "harness_overrun_after_engine_s": 0.14
+        },
+        "limit": "max_gap <= 180.0s and tail/overrun <= 120.0s",
+        "status": "APROVADA",
+        "note": "",
+        "observational": false
+      }
+    ],
+    "summary": {
+      "termination_reason": "completed",
+      "internal_error": null,
+      "duration_target_seconds": 3600.0,
+      "engine_duration_seconds": 3603.87,
+      "harness_elapsed_seconds": 3604.01,
+      "duration_ratio_pct": 100.11,
+      "checkpoints_recorded": 60,
+      "checkpoints_expected_approx": 60,
+      "checkpoints_min_required": 51,
+      "last_checkpoint_elapsed_s": 3550.0,
+      "max_checkpoint_gap_s": 60.3,
+      "tail_after_last_ckpt_s": 53.87,
+      "harness_overrun_after_engine_s": 0.14,
+      "spawn_cycles_executed": 29,
+      "bursts_fired": [
+        20,
+        45
+      ],
+      "quick_edit_disabled": true,
+      "console_dropped_lines": 0
+    },
+    "observational_inconclusive": []
+  },
+  "categories": {
+    "etw": {
+      "status": "APROVADA",
+      "metrics": [
+        {
+          "metric": "etw_session_active",
+          "value": "running",
+          "limit": "running continuously",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "app_queue_dropped",
+          "value": 0,
+          "limit": "== 0",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "max_raw_queue_depth",
+          "value": 14,
+          "limit": "< 1024",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "etw_events_lost",
+          "value": 0,
+          "limit": "== 0",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "etw_buffers_lost",
+          "value": 0,
+          "limit": "== 0",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "short_lived_capture_rate_pct",
+          "value": 100.0,
+          "limit": ">= 98.0% and <= 100.0% (1-to-1 instance identity match)",
+          "status": "APROVADA",
+          "note": "matched=107/107; pid_reuse_filtered=10",
+          "observational": false
+        },
+        {
+          "metric": "etw_clean_teardown",
+          "value": true,
+          "limit": "thread stopped & session removed (rc=4201)",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "active_vs_os_tracking_trend",
+          "value": {
+            "samples": 60,
+            "initial_diff": -1,
+            "final_diff": 0,
+            "min_diff": -6,
+            "max_diff": 7,
+            "avg_diff": 0.02,
+            "trend_diff_per_hour": -0.428
+          },
+          "limit": "observational (evolution & trend recorded; not an isolated fail criterion)",
+          "status": "APROVADA",
+          "note": "Observational: preserved for drift analysis; does not block category approval",
+          "observational": true
+        }
+      ],
+      "summary": {
+        "events_received": 1053,
+        "events_processed": 1053,
+        "rundown_received": 282,
+        "etw_events_lost": 0,
+        "etw_buffers_lost": 0,
+        "app_queue_dropped": 0,
+        "short_lived_detected": 298,
+        "short_lived_correlation": {
+          "spawned_total": 107,
+          "correlated_both": 107,
+          "created_only": 0,
+          "terminated_only": 0,
+          "unmatched": 0,
+          "capture_rate_pct": 100.0,
+          "raw_pid_only_keys": 117,
+          "pid_reuse_collisions_filtered": 10,
+          "ambiguous_matches": 0,
+          "inconsistent_correlation": false
+        },
+        "tracking_trend": {
+          "samples": 60,
+          "initial_diff": -1,
+          "final_diff": 0,
+          "min_diff": -6,
+          "max_diff": 7,
+          "avg_diff": 0.02,
+          "trend_diff_per_hour": -0.428
+        }
+      },
+      "observational_inconclusive": []
+    },
+    "monitor_engine": {
+      "status": "APROVADA",
+      "metrics": [
+        {
+          "metric": "samples_continuity",
+          "value": 1794,
+          "limit": ">= 1620 (elapsed=3603.9s)",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "flush_completeness",
+          "value": {
+            "collected": 1794,
+            "flushed": 1794
+          },
+          "limit": "flushed == collected",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "memory_max_rss_mb",
+          "value": 69.06,
+          "limit": "<= 110.0 MB",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "memory_rss_drift_mb",
+          "value": -0.61,
+          "limit": "<= +15.0 MB (post-warmup vs tail)",
+          "status": "APROVADA",
+          "note": "trend_mb_per_hour=-1.658",
+          "observational": false
+        },
+        {
+          "metric": "steady_avg_cpu_pct",
+          "value": 0.13,
+          "limit": "<= 2.5%",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "handles_drift",
+          "value": 0,
+          "limit": "<= +50 handles (post-warmup baseline vs final)",
+          "status": "APROVADA",
+          "note": "initial=258, post_warmup=339 (ckpt#5 @ 243.1s), startup_growth=81, final=339, max_post_warmup=340, rule=full_soak_post_warmup(index>=4,samples_collected>0)",
+          "observational": false
+        },
+        {
+          "metric": "threads_drift",
+          "value": 0,
+          "limit": "<= +2 threads (post-warmup baseline vs final)",
+          "status": "APROVADA",
+          "note": "initial=10, post_warmup=8 (ckpt#5 @ 243.1s), startup_growth=-2, final=8, rule=full_soak_post_warmup(index>=4,samples_collected>0)",
+          "observational": false
+        },
+        {
+          "metric": "unhandled_engine_errors",
+          "value": 0,
+          "limit": "== 0",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        }
+      ],
+      "summary": {
+        "memory_profile": {
+          "initial_mb": 69.06,
+          "post_warmup_mb": 29.17,
+          "avg_mb": 29.23,
+          "max_mb": 69.06,
+          "final_mb": 28.66,
+          "tail_window_avg_mb": 28.56,
+          "drift_mb": -0.61,
+          "trend_mb_per_hour": -1.658
+        },
+        "handles_profile": {
+          "initial": 258,
+          "post_warmup_index": 5,
+          "post_warmup_elapsed_s": 243.1,
+          "post_warmup_baseline": 339,
+          "startup_growth": 81,
+          "min_absolute": 258,
+          "max_absolute": 342,
+          "min_post_warmup": 336,
+          "max_post_warmup": 340,
+          "final": 339,
+          "total_delta_from_initial": 81,
+          "drift_post_warmup": 0,
+          "max_excursion_post_warmup": 1,
+          "trend_per_hour": 0.203,
+          "baseline_rule": "full_soak_post_warmup(index>=4,samples_collected>0)"
+        },
+        "threads_profile": {
+          "initial": 10,
+          "post_warmup_index": 5,
+          "post_warmup_elapsed_s": 243.1,
+          "post_warmup_baseline": 8,
+          "startup_growth": -2,
+          "min_absolute": 7,
+          "max_absolute": 10,
+          "min_post_warmup": 7,
+          "max_post_warmup": 8,
+          "final": 8,
+          "total_delta_from_initial": -2,
+          "drift_post_warmup": 0,
+          "max_excursion_post_warmup": 0,
+          "trend_per_hour": -0.123,
+          "baseline_rule": "full_soak_post_warmup(index>=4,samples_collected>0)"
+        },
+        "steady_avg_cpu_pct": 0.13,
+        "handles_initial": 258,
+        "handles_post_warmup": 339,
+        "handles_startup_growth": 81,
+        "handles_final": 339,
+        "handles_drift": 0,
+        "handles_total_delta_from_initial": 81,
+        "threads_initial": 10,
+        "threads_post_warmup": 8,
+        "threads_startup_growth": -2,
+        "threads_final": 8,
+        "threads_drift": 0,
+        "threads_total_delta_from_initial": -2
+      },
+      "observational_inconclusive": []
+    },
+    "sensors": {
+      "status": "APROVADA",
+      "metrics": [
+        {
+          "metric": "polling_process_snapshots_coverage_pct",
+          "value": 100.0,
+          "limit": ">= 99.0% (scheduled eligible samples)",
+          "status": "APROVADA",
+          "note": "eligible=1791/1791 (raw=1791/1794=99.83%, sub_interval_skipped=3, missing_startup=0, missing_steady=0)",
+          "observational": false
+        },
+        {
+          "metric": "asus_atkacpi_available_readings",
+          "value": 7176,
+          "limit": "> 0",
+          "status": "APROVADA",
+          "note": "Requires host ASUS ATKACPI driver (unavailable in non-ASUS/restricted sandbox)",
+          "observational": false
+        },
+        {
+          "metric": "nvml_gpu_available_readings",
+          "value": 8970,
+          "limit": "> 0",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "windows_pdh_derived_clock_readings",
+          "value": 3586,
+          "limit": "> 0",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "nvme_drive0_smart_readings",
+          "value": 1794,
+          "limit": "> 0",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "nvme_drive1_smart_readings",
+          "value": 1794,
+          "limit": "> 0",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        }
+      ],
+      "summary": {
+        "polling_snapshots_coverage_pct": 100.0,
+        "snapshot_coverage_detail": {
+          "process_sample_interval_seconds": 2.0,
+          "total_samples": 1794,
+          "raw_samples_with_snapshots": 1791,
+          "raw_coverage_pct": 99.83,
+          "eligible_samples": 1791,
+          "eligible_with_snapshots": 1791,
+          "eligible_coverage_pct": 100.0,
+          "sub_interval_skipped_count": 3,
+          "sub_interval_skipped_samples": [
+            {
+              "sample_id": 65,
+              "delta_since_last_poll_s": 2.0,
+              "snap_cnt": 0
+            },
+            {
+              "sample_id": 1304,
+              "delta_since_last_poll_s": 1.9999,
+              "snap_cnt": 0
+            },
+            {
+              "sample_id": 1794,
+              "delta_since_last_poll_s": 1.0698,
+              "snap_cnt": 0
+            }
+          ],
+          "missing_at_startup_count": 0,
+          "missing_at_startup_sample_ids": [],
+          "missing_steady_state_count": 0,
+          "missing_steady_state_sample_ids": []
+        },
+        "available_readings_by_provider": {
+          "asus_atkacpi": 7176,
+          "nvml": 8970,
+          "psutil": 1794,
+          "windows_pdh": 3586,
+          "windows_power": 3588,
+          "windows_storage_ioctl": 3588
+        },
+        "nvme_available_by_sensor": {
+          "SSD Temperature (PhysicalDrive0)": 1794,
+          "SSD Temperature (PhysicalDrive1)": 1794
+        }
+      },
+      "observational_inconclusive": []
+    },
+    "sqlite": {
+      "status": "APROVADA",
+      "metrics": [
+        {
+          "metric": "sqlite_quick_check",
+          "value": "ok",
+          "limit": "== 'ok'",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "sqlite_foreign_key_violations",
+          "value": 0,
+          "limit": "== 0",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "preexisting_history_preserved",
+          "value": true,
+          "limit": "all table deltas >= 0 (no historical rows deleted)",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "wal_size_post_close_kb",
+          "value": 0.0,
+          "limit": "<= 512.0 KB",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "disk_growth_mb_per_hour",
+          "value": 24.11,
+          "limit": "<= 60.0 MB/h (gating for >= 10 min runs; observational for short runs)",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        }
+      ],
+      "summary": {
+        "pre_table_counts": {
+          "sessions": 0,
+          "samples": 0,
+          "cpu_metrics": 0,
+          "ram_metrics": 0,
+          "gpu_metrics": 0,
+          "disk_metrics": 0,
+          "network_metrics": 0,
+          "sensor_readings": 0,
+          "process_snapshots": 0,
+          "process_events": 0,
+          "startup_events": 0,
+          "system_events": 0,
+          "etw_stats": 0,
+          "alerts": 0,
+          "user_markers": 0,
+          "engine_logs": 0,
+          "schema_migrations": 2
+        },
+        "post_table_counts": {
+          "sessions": 1,
+          "samples": 1794,
+          "cpu_metrics": 1794,
+          "ram_metrics": 1794,
+          "gpu_metrics": 1794,
+          "disk_metrics": 5382,
+          "network_metrics": 3588,
+          "sensor_readings": 37673,
+          "process_snapshots": 53805,
+          "process_events": 1095,
+          "startup_events": 1,
+          "system_events": 63,
+          "etw_stats": 121,
+          "alerts": 0,
+          "user_markers": 0,
+          "engine_logs": 2,
+          "schema_migrations": 2
+        },
+        "delta_table_counts": {
+          "sessions": 1,
+          "samples": 1794,
+          "cpu_metrics": 1794,
+          "ram_metrics": 1794,
+          "gpu_metrics": 1794,
+          "disk_metrics": 5382,
+          "network_metrics": 3588,
+          "sensor_readings": 37673,
+          "process_snapshots": 53805,
+          "process_events": 1095,
+          "startup_events": 1,
+          "system_events": 63,
+          "etw_stats": 121,
+          "alerts": 0,
+          "user_markers": 0,
+          "engine_logs": 2,
+          "schema_migrations": 0
+        },
+        "db_growth_kb": 24713.1,
+        "disk_growth_mb_per_hour": 24.11,
+        "post_close_wal_kb": 0.0
+      },
+      "observational_inconclusive": []
+    }
+  },
+  "overall_status": "APROVADA"
+}

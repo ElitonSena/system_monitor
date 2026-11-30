@@ -721,6 +721,168 @@ class EtwSessionBackend(Protocol):
     def stop(self) -> None: ...
 
 
+# Track active ETW session names in-process to prevent same-process instances from stealing
+# each other's live ETW session.
+_IN_PROCESS_ETW_GUARD = threading.Lock()
+_IN_PROCESS_ETW_SESSIONS: set[str] = set()
+
+_SYNCHRONIZE = 0x00100000
+_WAIT_OBJECT_0 = 0x00000000
+_WAIT_ABANDONED = 0x00000080
+_WAIT_TIMEOUT = 0x00000102
+_ETW_MUTEX_SDDL = "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x00100000;;;AU)"
+
+
+class _SECURITY_ATTRIBUTES(ctypes.Structure):
+    _fields_ = [
+        ("nLength", ctypes.c_uint32),
+        ("lpSecurityDescriptor", ctypes.c_void_p),
+        ("bInheritHandle", ctypes.c_int),
+    ]
+
+
+class _EtwSessionOwnershipGuard:
+    """Prevents a second live MonitorEngine instance from stopping an active ETW session.
+
+    Uses both an in-process registry and a kernel Global\\ mutex (with SYNCHRONIZE granted
+    to Authenticated Users) so an elevated CLI in another data directory degrades cleanly
+    to polling instead of stopping the Windows Service's active ETW session.
+    """
+
+    def __init__(self, session_name: str) -> None:
+        self.session_name = session_name
+        self._key = session_name.strip().lower()
+        safe = "".join(ch if (ch.isalnum() or ch in ("_", "-")) else "_" for ch in self._key)
+        self._mutex_name = f"Global\\WSM_ETW_Session_{safe}"
+        self._handle: int | None = None
+        self._held = False
+        self._owner_thread_id: int | None = None
+        self._k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        self._a32 = ctypes.WinDLL("advapi32", use_last_error=True)
+
+        self._k32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
+        self._k32.CreateMutexW.restype = ctypes.c_void_p
+        self._k32.OpenMutexW.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_wchar_p]
+        self._k32.OpenMutexW.restype = ctypes.c_void_p
+        self._k32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+        self._k32.WaitForSingleObject.restype = ctypes.c_uint32
+        self._k32.ReleaseMutex.argtypes = [ctypes.c_void_p]
+        self._k32.ReleaseMutex.restype = ctypes.c_int
+        self._k32.CloseHandle.argtypes = [ctypes.c_void_p]
+        self._k32.CloseHandle.restype = ctypes.c_int
+        self._k32.LocalFree.argtypes = [ctypes.c_void_p]
+        self._k32.LocalFree.restype = ctypes.c_void_p
+        self._a32.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
+            ctypes.c_wchar_p,
+            ctypes.c_uint32,
+            ctypes.POINTER(ctypes.c_void_p),
+            ctypes.c_void_p,
+        ]
+        self._a32.ConvertStringSecurityDescriptorToSecurityDescriptorW.restype = ctypes.c_int
+
+    def acquire(self) -> tuple[bool, int, str]:
+        if self._held:
+            return True, ERROR_SUCCESS, "already_held"
+
+        with _IN_PROCESS_ETW_GUARD:
+            if self._key in _IN_PROCESS_ETW_SESSIONS:
+                return (
+                    False,
+                    ERROR_ALREADY_EXISTS,
+                    f"ETW session '{self.session_name}' is actively owned in-process; "
+                    "degrading to polling fallback",
+                )
+            _IN_PROCESS_ETW_SESSIONS.add(self._key)
+
+        sd_ptr = ctypes.c_void_p(0)
+        handle: int | None = None
+        try:
+            sa_ptr = None
+            if self._a32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                _ETW_MUTEX_SDDL, 1, ctypes.byref(sd_ptr), None
+            ) and sd_ptr.value:
+                sa = _SECURITY_ATTRIBUTES(
+                    nLength=ctypes.sizeof(_SECURITY_ATTRIBUTES),
+                    lpSecurityDescriptor=sd_ptr.value,
+                    bInheritHandle=0,
+                )
+                sa_ptr = ctypes.byref(sa)
+
+            ctypes.set_last_error(0)
+            raw_h = self._k32.CreateMutexW(sa_ptr, 0, self._mutex_name)
+            if not raw_h:
+                err = ctypes.get_last_error()
+                if err == ERROR_ACCESS_DENIED:
+                    # Non-elevated process cannot create Global\; probe if an elevated owner exists
+                    open_h = self._k32.OpenMutexW(_SYNCHRONIZE, 0, self._mutex_name)
+                    if open_h:
+                        try:
+                            wait_rc = int(self._k32.WaitForSingleObject(open_h, 0))
+                            if wait_rc == _WAIT_TIMEOUT:
+                                return (
+                                    False,
+                                    ERROR_ALREADY_EXISTS,
+                                    f"ETW session '{self.session_name}' is actively owned by "
+                                    "another MonitorEngine instance; degrading to polling fallback",
+                                )
+                        finally:
+                            self._k32.CloseHandle(open_h)
+                    # Let StartTraceW report its native access_denied cleanly
+                    self._held = True
+                    self._owner_thread_id = threading.get_ident()
+                    return True, ERROR_SUCCESS, "no_global_mutex_privs"
+                return True, ERROR_SUCCESS, f"mutex_create_skipped_{err}"
+
+            handle = int(raw_h)
+            wait_rc = int(self._k32.WaitForSingleObject(handle, 0))
+            if wait_rc in (_WAIT_OBJECT_0, _WAIT_ABANDONED):
+                self._handle = handle
+                self._held = True
+                self._owner_thread_id = threading.get_ident()
+                handle = None
+                return (
+                    True,
+                    ERROR_SUCCESS,
+                    "acquired_abandoned" if wait_rc == _WAIT_ABANDONED else "acquired",
+                )
+
+            return (
+                False,
+                ERROR_ALREADY_EXISTS,
+                f"ETW session '{self.session_name}' is actively owned by another MonitorEngine "
+                "instance; degrading to polling fallback",
+            )
+        finally:
+            if sd_ptr.value:
+                self._k32.LocalFree(sd_ptr)
+            if handle is not None:
+                self._k32.CloseHandle(handle)
+            if not self._held:
+                with _IN_PROCESS_ETW_GUARD:
+                    _IN_PROCESS_ETW_SESSIONS.discard(self._key)
+
+    def release(self) -> None:
+        if not self._held:
+            return
+        handle = self._handle
+        owner_tid = self._owner_thread_id
+        self._handle = None
+        self._held = False
+        self._owner_thread_id = None
+        if handle is not None:
+            if owner_tid == threading.get_ident():
+                try:
+                    self._k32.ReleaseMutex(handle)
+                except Exception:
+                    pass
+            try:
+                self._k32.CloseHandle(handle)
+            except Exception:
+                pass
+        with _IN_PROCESS_ETW_GUARD:
+            _IN_PROCESS_ETW_SESSIONS.discard(self._key)
+
+
 class Win32EtwProcessBackend:
     """Native advapi32.dll + tdh.dll real-time session for Microsoft-Windows-Kernel-Process."""
 
@@ -735,6 +897,7 @@ class Win32EtwProcessBackend:
         self.buffer_size_kb = buffer_size_kb
         self.min_buffers = min_buffers
         self.max_buffers = max_buffers
+        self._ownership_guard = _EtwSessionOwnershipGuard(session_name)
 
         self._advapi = ctypes.WinDLL("advapi32")
         self._tdh = ctypes.WinDLL("tdh")
@@ -1034,15 +1197,24 @@ class Win32EtwProcessBackend:
         self._on_consumer_exit = on_consumer_exit
         self._stop_flag.clear()
 
-        # Verify ownership before cleaning up any pre-existing session with the same name
+        # Acquire live-instance ETW session ownership BEFORE inspecting/stopping any session
+        # so a coexisting CLI/service instance degrades to polling instead of stealing our session.
+        own_ok, own_rc, own_msg = self._ownership_guard.acquire()
+        if not own_ok:
+            logger.warning(own_msg)
+            return False, own_rc, own_msg
+
+        # Verify ownership before cleaning up any pre-existing orphaned session with the same name
         clean_ok, clean_rc, clean_msg = self._stop_owned_session_if_present()
         if not clean_ok:
+            self._ownership_guard.release()
             return False, clean_rc, clean_msg
 
         props_buf = self._alloc_properties_buffer(set_owner_guid=True)
         handle = ctypes.c_uint64(0)
         rc = self._advapi.StartTraceW(ctypes.byref(handle), self.session_name, props_buf)
         if rc != ERROR_SUCCESS:
+            self._ownership_guard.release()
             if rc == ERROR_ACCESS_DENIED:
                 return (
                     False,
@@ -1069,6 +1241,7 @@ class Win32EtwProcessBackend:
         if rc_en != ERROR_SUCCESS:
             self._stop_current_session()
             self._session_handle = ctypes.c_uint64(0)
+            self._ownership_guard.release()
             return False, int(rc_en), f"EnableTraceEx2 failed with win32_error={rc_en}"
 
         self._cb_record_ref = _EVENT_RECORD_CALLBACK(self._handle_event_record)
@@ -1084,6 +1257,7 @@ class Win32EtwProcessBackend:
         if trace_h == INVALID_PROCESSTRACE_HANDLE:
             self._stop_current_session()
             self._session_handle = ctypes.c_uint64(0)
+            self._ownership_guard.release()
             return False, -1, "OpenTraceW returned INVALID_PROCESSTRACE_HANDLE"
 
         self._trace_handle = ctypes.c_uint64(trace_h)
@@ -1158,6 +1332,7 @@ class Win32EtwProcessBackend:
         if self._consumer_thread is not None and self._consumer_thread.is_alive():
             self._consumer_thread.join(timeout=3.0)
         self._consumer_thread = None
+        self._ownership_guard.release()
 
 
 class EtwProcessMonitor:
@@ -1208,6 +1383,10 @@ class EtwProcessMonitor:
     def is_running(self) -> bool:
         with self._lock:
             return self._status == "running"
+
+    @property
+    def queue_depth(self) -> int:
+        return self._raw_queue.qsize()
 
     def _on_raw_event(self, raw: RawEtwProcessEvent) -> None:
         now_ns = time.time_ns()
@@ -1263,7 +1442,12 @@ class EtwProcessMonitor:
                 )
                 return True
 
-            self._status = "access_denied" if err == ERROR_ACCESS_DENIED else "error"
+            if err == ERROR_ACCESS_DENIED:
+                self._status = "access_denied"
+            elif err == ERROR_ALREADY_EXISTS:
+                self._status = "conflict"
+            else:
+                self._status = "error"
             self._detail = detail
             logger.warning("ETW session '%s' unavailable (%s): %s", self.session_name, self._status, detail)
             return False

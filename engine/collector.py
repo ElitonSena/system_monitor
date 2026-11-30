@@ -6,6 +6,7 @@ import logging
 import os
 import platform
 import socket
+import threading
 import time
 import winreg
 from typing import Protocol
@@ -71,13 +72,18 @@ class TelemetryCollector:
         config: AppConfig,
         session_id: str,
         extra_sensor_provider: ExtraSensorProvider | None = None,
+        gpu_monitor: GpuMonitor | None = None,
     ) -> None:
         self.config = config
         self.session_id = session_id
         self.extra_sensor_provider = extra_sensor_provider
 
         self.hardware = HardwareMonitor()
-        self.gpu = GpuMonitor(enabled=config.engine.enable_gpu)
+        self.gpu = (
+            gpu_monitor
+            if gpu_monitor is not None
+            else GpuMonitor(enabled=config.engine.enable_gpu)
+        )
         self.sensor_manager = SensorManager(config=config)
         self.processes = ProcessTracker(
             top_n=config.engine.process_top_n,
@@ -91,7 +97,9 @@ class TelemetryCollector:
         self._self_proc = psutil.Process(os.getpid())
         self._logical_cpus = max(1, psutil.cpu_count(logical=True) or 1)
         self._boot_epoch_s = psutil.boot_time()
+        self._phase_lock = threading.Lock()
         self._override_phase: SessionPhase | None = None
+        self._boot_phase_completed: bool = False
         self._last_process_mono_ns = 0
 
     def initialize(self) -> None:
@@ -109,9 +117,17 @@ class TelemetryCollector:
         self.sensor_manager.shutdown()
         self.gpu.shutdown()
 
-    def set_phase_override(self, phase: SessionPhase | None) -> None:
-        """Allow Stage 4 service/session events to set explicit phases (e.g. PRE_LOGIN)."""
-        self._override_phase = phase
+    def set_phase_override(
+        self,
+        phase: SessionPhase | None,
+        *,
+        mark_boot_completed: bool | None = None,
+    ) -> None:
+        """Allow service/session coordinator to set explicit phases without BOOT regression."""
+        with self._phase_lock:
+            self._override_phase = phase
+            if mark_boot_completed is not None:
+                self._boot_phase_completed = bool(mark_boot_completed)
 
     def _classify_phase(
         self,
@@ -120,11 +136,14 @@ class TelemetryCollector:
         gpu_pct: float,
         disk_total_bytes_s: float,
     ) -> SessionPhase:
-        if self._override_phase is not None:
-            return self._override_phase
+        with self._phase_lock:
+            override = self._override_phase
+            boot_done = self._boot_phase_completed
+        if override is not None:
+            return override
 
         uptime_s = max(0.0, now_epoch_s - self._boot_epoch_s)
-        if uptime_s < 180.0:
+        if uptime_s < 180.0 and not boot_done:
             return SessionPhase.BOOT
         if cpu_pct >= 70.0 or gpu_pct >= 70.0:
             return SessionPhase.HIGH_LOAD
@@ -145,8 +164,9 @@ class TelemetryCollector:
         gpu_samples = []
         gpu_sensors: list[SensorReading] = []
         gpu_pid_vram: dict[int, int] = {}
+        gpu_pid_by_adapter: dict[int, dict[str, dict[str, object]]] = {}
         try:
-            gpu_samples, gpu_sensors, gpu_pid_vram = self.gpu.collect()
+            gpu_samples, gpu_sensors, gpu_pid_vram, gpu_pid_by_adapter = self.gpu.collect_hybrid()
         except Exception as exc:
             logger.exception("GPU collection error: %s", exc)
 
@@ -184,6 +204,7 @@ class TelemetryCollector:
                     timestamp_ns=timestamp_ns,
                     monotonic_ns=monotonic_ns,
                     gpu_pid_vram=gpu_pid_vram,
+                    gpu_pid_by_adapter=gpu_pid_by_adapter,
                 )
             except Exception as exc:
                 logger.exception("Process tracking error: %s", exc)

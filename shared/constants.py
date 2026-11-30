@@ -4,8 +4,15 @@ from enum import StrEnum
 
 APP_NAME = "WindowsSystemMonitor"
 ENGINE_NAME = "MonitorEngine"
-APP_VERSION = "0.4.0"
-DB_SCHEMA_VERSION = 3
+SERVICE_NAME = "WindowsSystemMonitorEngine"
+SERVICE_DISPLAY_NAME = "Windows System Monitor Engine"
+SERVICE_DESCRIPTION = (
+    "Continuous read-only Windows hardware, thermal, boot, and process telemetry service."
+)
+IPC_PIPE_NAME = r"\\.\pipe\WindowsSystemMonitor_Status"
+LOCK_FILENAME = ".monitor_engine.lock"
+APP_VERSION = "0.4.6"
+DB_SCHEMA_VERSION = 4
 
 
 class SensorStatus(StrEnum):
@@ -18,6 +25,45 @@ class SensorStatus(StrEnum):
     UNAVAILABLE = "unavailable"
     NOT_SUPPORTED = "not_supported"
     READ_ERROR = "read_error"
+
+
+class PowerMetricStatus(StrEnum):
+    """Explicit operational state for GPU power telemetry.
+
+    Distinguishes intentionally skipped polling (e.g., NVML withheld in D3/idle),
+    unavailable telemetry, unsupported hardware, read errors, and anomalous
+    readings (such as sentinel/corrupt values during Optimus power transitions).
+    """
+
+    AVAILABLE = "available"
+    SKIPPED = "skipped"
+    UNAVAILABLE = "unavailable"
+    NOT_SUPPORTED = "not_supported"
+    ERROR = "error"
+    ANOMALY = "anomaly"
+
+
+POWER_TO_SENSOR_STATUS: dict[PowerMetricStatus, SensorStatus] = {
+    PowerMetricStatus.AVAILABLE: SensorStatus.AVAILABLE,
+    PowerMetricStatus.SKIPPED: SensorStatus.UNAVAILABLE,
+    PowerMetricStatus.UNAVAILABLE: SensorStatus.UNAVAILABLE,
+    PowerMetricStatus.NOT_SUPPORTED: SensorStatus.NOT_SUPPORTED,
+    PowerMetricStatus.ERROR: SensorStatus.READ_ERROR,
+    PowerMetricStatus.ANOMALY: SensorStatus.READ_ERROR,
+}
+
+
+def power_status_to_sensor_status(
+    status: PowerMetricStatus | str | None,
+) -> SensorStatus:
+    """Map PowerMetricStatus explicitly to SensorStatus without altering SensorStatus.
+
+    Raises ValueError for unrecognized non-None string values rather than silently coercing.
+    """
+    if status is None:
+        return SensorStatus.UNAVAILABLE
+    resolved = status if isinstance(status, PowerMetricStatus) else PowerMetricStatus(status)
+    return POWER_TO_SENSOR_STATUS[resolved]
 
 
 class DataProvenance(StrEnum):

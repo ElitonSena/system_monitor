@@ -13,11 +13,23 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from shared.constants import APP_NAME
+from shared.constants import APP_NAME, IPC_PIPE_NAME
 
 
-def resolve_base_dir() -> Path:
+def resolve_service_base_dir() -> Path:
+    """Resolve the ProgramData base directory used when running as a Windows Service."""
+    env_home = os.environ.get("WSM_HOME")
+    if env_home:
+        return Path(env_home).resolve()
+    program_data = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData"))
+    return (program_data / APP_NAME).resolve()
+
+
+def resolve_base_dir(*, service_mode: bool = False) -> Path:
     """Resolve the base directory for configuration and relative paths."""
+    if service_mode:
+        return resolve_service_base_dir()
+
     env_home = os.environ.get("WSM_HOME")
     if env_home:
         return Path(env_home).resolve()
@@ -27,8 +39,7 @@ def resolve_base_dir() -> Path:
         # Portable mode if config/settings.json sits beside the executable
         if (exe_dir / "config" / "settings.json").exists():
             return exe_dir
-        program_data = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData"))
-        return program_data / APP_NAME
+        return resolve_service_base_dir()
 
     return Path(__file__).resolve().parent.parent
 
@@ -60,6 +71,9 @@ class EngineSettings:
     etw_stats_interval_seconds: float = 30.0
     etw_short_lived_threshold_ms: float = 2500.0
     etw_queue_max_size: int = 4096
+    enable_ipc: bool = False
+    ipc_pipe_name: str = IPC_PIPE_NAME
+    ipc_sddl: str = "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GR;;;IU)"
 
 
 @dataclass(slots=True)
@@ -145,9 +159,16 @@ def _validate_config(cfg: AppConfig) -> None:
     cfg.logging.backup_count = max(1, int(cfg.logging.backup_count))
 
 
-def load_config(config_path: str | Path | None = None, base_dir: str | Path | None = None) -> AppConfig:
+def load_config(
+    config_path: str | Path | None = None,
+    base_dir: str | Path | None = None,
+    *,
+    service_mode: bool = False,
+) -> AppConfig:
     """Load settings.json with safe defaults and bounds validation."""
-    resolved_base = Path(base_dir).resolve() if base_dir else resolve_base_dir()
+    resolved_base = (
+        Path(base_dir).resolve() if base_dir else resolve_base_dir(service_mode=service_mode)
+    )
     resolved_cfg = (
         Path(config_path).resolve()
         if config_path
@@ -155,6 +176,8 @@ def load_config(config_path: str | Path | None = None, base_dir: str | Path | No
     )
 
     cfg = AppConfig(base_dir=resolved_base, config_path=resolved_cfg)
+    if service_mode:
+        cfg.engine.enable_ipc = True
 
     if resolved_cfg.exists():
         raw = json.loads(resolved_cfg.read_text(encoding="utf-8"))

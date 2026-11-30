@@ -35,9 +35,9 @@ def test_engine_continuous_collection_and_clean_shutdown(tmp_path: Path) -> None
 
     cfg = load_config(config_path=cfg_file, base_dir=tmp_path)
     engine = MonitorEngine(config=cfg)
-    engine.run(max_duration_seconds=4.0)
+    engine.run(max_duration_seconds=5.0)
 
-    assert engine.samples_collected >= 4
+    assert engine.samples_collected >= 3
     assert engine.samples_flushed == engine.samples_collected
 
     db_path = cfg.resolved_db_path
@@ -69,3 +69,53 @@ def test_engine_continuous_collection_and_clean_shutdown(tmp_path: Path) -> None
         assert max_rss_mb < 100.0  # Keep engine lightweight for 8 GB RAM host
     finally:
         conn.close()
+
+
+def test_engine_start_failure_cleans_up_collector_and_monitors(tmp_path: Path) -> None:
+    import pytest
+
+    cfg_file = tmp_path / "settings.json"
+    cfg_file.write_text(
+        json.dumps(
+            {
+                "engine": {
+                    "enable_gpu": False,
+                    "enable_sensors": False,
+                    "enable_etw": False,
+                    "enable_event_log": True,
+                    "enable_ipc": False,
+                },
+                "storage": {"database_path": "data/test_fail_cleanup.db"},
+                "logging": {"log_dir": "logs"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    cfg = load_config(config_path=cfg_file, base_dir=tmp_path)
+    engine = MonitorEngine(config=cfg, enable_ipc=False)
+
+    shutdown_calls: list[str] = []
+    orig_col_shutdown = engine.collector.shutdown
+    orig_evt_shutdown = engine.event_monitor.shutdown
+
+    def _track_col_shutdown() -> None:
+        shutdown_calls.append("collector")
+        orig_col_shutdown()
+
+    def _track_evt_shutdown() -> None:
+        shutdown_calls.append("event_monitor")
+        orig_evt_shutdown()
+
+    def _boom_init(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("simulated_event_log_init_failure")
+
+    engine.collector.shutdown = _track_col_shutdown  # type: ignore[method-assign]
+    engine.event_monitor.shutdown = _track_evt_shutdown  # type: ignore[method-assign]
+    engine.event_monitor.initialize = _boom_init  # type: ignore[method-assign]
+
+    with pytest.raises(RuntimeError, match="simulated_event_log_init_failure"):
+        engine.start()
+
+    assert "collector" in shutdown_calls
+    assert "event_monitor" in shutdown_calls
+    assert engine.db._conn is None

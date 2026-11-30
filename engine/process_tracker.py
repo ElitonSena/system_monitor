@@ -6,8 +6,10 @@ repeated Win32 handle queries on every tick, keeping CPU and RAM usage low.
 
 from __future__ import annotations
 
+import json
 import logging
 from dataclasses import dataclass
+from typing import Any
 
 import psutil
 
@@ -101,10 +103,12 @@ class ProcessTracker:
         timestamp_ns: int,
         monotonic_ns: int,
         gpu_pid_vram: dict[int, int] | None = None,
+        gpu_pid_by_adapter: dict[int, dict[str, dict[str, Any]]] | None = None,
     ) -> tuple[list[ProcessSnapshot], list[ProcessEvent]]:
         """Collect filtered process snapshots and lifecycle/behavioral events."""
         self._tick_count += 1
         gpu_pid_vram = gpu_pid_vram or {}
+        gpu_pid_by_adapter = gpu_pid_by_adapter or {}
         if self._tick_count == 1 or (self._tick_count % self._net_refresh_every == 0):
             self._cached_net_by_pid = self._collect_net_connections_by_pid()
         net_by_pid = self._cached_net_by_pid
@@ -357,7 +361,28 @@ class ProcessTracker:
                 if tracked.create_time_s is not None and tracked.create_time_s > 0
                 else None
             )
+            adapter_map = gpu_pid_by_adapter.get(pid)
+            gpu_usage_json: str | None = None
+            gpu_util: float | None = None
             gpu_vram = gpu_pid_vram.get(pid)
+            if adapter_map:
+                gpu_usage_json = json.dumps(adapter_map, separators=(",", ":"), sort_keys=True)
+                # Never sum utilization or VRAM across distinct GPU adapters:
+                # keep exact value for 1 adapter, or peak single-adapter value if >1.
+                per_ad_utils = [
+                    float(entry["peak_util_percent"])
+                    for entry in adapter_map.values()
+                    if entry.get("peak_util_percent") is not None
+                ]
+                if per_ad_utils:
+                    gpu_util = max(per_ad_utils)
+                per_ad_vram = [
+                    int(entry["dedicated_vram_bytes"])
+                    for entry in adapter_map.values()
+                    if entry.get("dedicated_vram_bytes") is not None
+                ]
+                if per_ad_vram:
+                    gpu_vram = max(per_ad_vram)
 
             all_snapshots.append(
                 ProcessSnapshot(
@@ -374,11 +399,12 @@ class ProcessTracker:
                     disk_read_bytes_s=read_rate,
                     disk_write_bytes_s=write_rate,
                     gpu_vram_bytes=gpu_vram,
-                    gpu_util_percent=None,
+                    gpu_util_percent=gpu_util,
                     net_connections=net_by_pid.get(pid, 0),
                     uptime_seconds=uptime_s,
                     is_active=True,
                     provenance=DataProvenance.MEASURED,
+                    gpu_usage_by_adapter_json=gpu_usage_json,
                 )
             )
 
@@ -454,7 +480,15 @@ class ProcessTracker:
             key=lambda p: (
                 p.cpu_percent * 10.0
                 + ((p.disk_read_bytes_s + p.disk_write_bytes_s) / (1024.0 * 1024.0)) * 5.0
-                + (10.0 if (p.gpu_vram_bytes or 0) > 0 else 0.0)
+                + (
+                    10.0
+                    if (
+                        (p.gpu_vram_bytes or 0) > 0
+                        or (p.gpu_util_percent or 0.0) > 0.0
+                        or p.gpu_usage_by_adapter_json is not None
+                    )
+                    else 0.0
+                )
                 + (p.ram_rss_bytes / (1024.0 * 1024.0 * 100.0))
             ),
             reverse=True,
@@ -476,6 +510,8 @@ class ProcessTracker:
                 or snap.ram_rss_bytes >= self.ram_threshold_bytes
                 or io_total >= self.io_threshold_bytes_s
                 or (snap.gpu_vram_bytes or 0) > 0
+                or (snap.gpu_util_percent or 0.0) > 0.0
+                or snap.gpu_usage_by_adapter_json is not None
                 or snap.pid in newly_created_pids
             ):
                 selected.append(snap)

@@ -5,13 +5,16 @@ from __future__ import annotations
 import csv
 import json
 import logging
+import os
 import sqlite3
+import tempfile
 import threading
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from shared.constants import DB_SCHEMA_VERSION, DataProvenance
+from shared.constants import DB_SCHEMA_VERSION, DataProvenance, PowerMetricStatus
 from shared.models import (
     AlertRecord,
     EtwStatsRecord,
@@ -346,6 +349,32 @@ PROCESS_EVENTS_V2_INDEXES: tuple[str, ...] = (
     "CREATE INDEX IF NOT EXISTS idx_proc_evt_ppid_ts ON process_events(ppid, timestamp_ns)",
 )
 
+GPU_METRICS_V4_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("adapter_luid", "TEXT DEFAULT NULL"),
+    ("vendor_id", "INTEGER DEFAULT NULL"),
+    ("device_id", "INTEGER DEFAULT NULL"),
+    ("gpu_role", "TEXT DEFAULT NULL"),
+    ("runtime_state", "TEXT DEFAULT NULL"),
+    ("pnp_power_state", "TEXT DEFAULT NULL"),
+    ("pnp_power_semantics", "TEXT DEFAULT NULL"),
+    ("shared_mem_used_bytes", "INTEGER DEFAULT NULL"),
+    ("shared_mem_total_bytes", "INTEGER DEFAULT NULL"),
+    ("engines_json", "TEXT DEFAULT NULL"),
+    ("raw_power_mw", "INTEGER DEFAULT NULL"),
+    ("power_status", "TEXT DEFAULT NULL"),
+    ("power_anomaly_reason", "TEXT DEFAULT NULL"),
+    ("nvml_authorized", "INTEGER DEFAULT NULL"),
+    ("pstate", "INTEGER DEFAULT NULL"),
+)
+
+PROCESS_SNAPSHOTS_V4_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("gpu_usage_by_adapter_json", "TEXT DEFAULT NULL"),
+)
+
+MIGRATION_V4_INDEXES: tuple[str, ...] = (
+    "CREATE INDEX IF NOT EXISTS idx_gpu_sample_luid ON gpu_metrics(sample_id, adapter_luid)",
+)
+
 
 class MonitorDatabase:
     """Thread-safe SQLite WAL database manager with versioned migrations and retention control."""
@@ -386,31 +415,133 @@ class MonitorDatabase:
             return None
 
     @staticmethod
+    def _utc_backup_stamp() -> str:
+        return datetime.now(UTC).strftime("%Y%m%d_%H%M%S_%f")
+
+    @staticmethod
+    def _cleanup_temp_sqlite_files(tmp_path: Path) -> None:
+        for suffix in ("", "-wal", "-shm", "-journal"):
+            candidate = Path(f"{tmp_path}{suffix}")
+            try:
+                candidate.unlink(missing_ok=True)
+            except OSError:
+                logger.warning("Failed to remove temporary backup file %s", candidate)
+
+    @staticmethod
+    def _run_backup_copy(
+        source_conn: sqlite3.Connection,
+        dest_conn: sqlite3.Connection,
+    ) -> None:
+        source_conn.backup(dest_conn)
+        dest_conn.commit()
+
+    @staticmethod
+    def _verify_backup_integrity(dest_conn: sqlite3.Connection) -> None:
+        row = dest_conn.execute("PRAGMA quick_check;").fetchone()
+        status = str(row[0]) if row else "unknown"
+        if status.lower() != "ok":
+            raise RuntimeError(f"Backup integrity check failed: {status}")
+
+    @staticmethod
     def _create_online_backup(source_conn: sqlite3.Connection, backup_path: Path) -> Path:
+        backup_path = Path(backup_path)
         backup_path.parent.mkdir(parents=True, exist_ok=True)
-        dest_conn = sqlite3.connect(str(backup_path))
+        if backup_path.exists():
+            raise FileExistsError(f"Refusing to overwrite existing backup: {backup_path}")
+
+        fd, tmp_name = tempfile.mkstemp(
+            prefix=f".{backup_path.stem}.tmp_",
+            suffix=".bak.db",
+            dir=str(backup_path.parent),
+        )
+        os.close(fd)
+        tmp_path = Path(tmp_name)
+
+        dest_conn: sqlite3.Connection | None = None
         try:
-            source_conn.backup(dest_conn)
-            dest_conn.commit()
-            row = dest_conn.execute("PRAGMA quick_check;").fetchone()
-            status = str(row[0]) if row else "unknown"
-            if status.lower() != "ok":
-                raise RuntimeError(f"Backup integrity check failed: {status}")
-        finally:
+            dest_conn = sqlite3.connect(str(tmp_path))
+            MonitorDatabase._run_backup_copy(source_conn, dest_conn)
+            MonitorDatabase._verify_backup_integrity(dest_conn)
             dest_conn.close()
+            dest_conn = None
+
+            if backup_path.exists():
+                raise FileExistsError(f"Refusing to overwrite existing backup: {backup_path}")
+            os.rename(tmp_path, backup_path)
+        except Exception:
+            if dest_conn is not None:
+                dest_conn.close()
+            MonitorDatabase._cleanup_temp_sqlite_files(tmp_path)
+            raise
+
         return backup_path
+
+    def _create_unique_pre_migration_backup(self, conn: sqlite3.Connection) -> Path:
+        backups_dir = self.db_path.parent / "backups"
+        backups_dir.mkdir(parents=True, exist_ok=True)
+        stamp = self._utc_backup_stamp()
+        for attempt in range(1000):
+            suffix = "" if attempt == 0 else f"_{attempt:03d}"
+            candidate = (
+                backups_dir
+                / f"{self.db_path.stem}.pre_v{DB_SCHEMA_VERSION}_{stamp}{suffix}.bak.db"
+            )
+            if candidate.exists():
+                continue
+            try:
+                return self._create_online_backup(conn, candidate)
+            except FileExistsError:
+                continue
+        raise RuntimeError(
+            f"Could not allocate unique pre-migration backup path in {backups_dir}"
+        )
+
+    @staticmethod
+    def _normalize_optional_bool(value: bool | None, field_name: str) -> int | None:
+        if value is None:
+            return None
+        if isinstance(value, bool):
+            return 1 if value else 0
+        raise ValueError(
+            f"{field_name} must be bool or None, got {type(value).__name__}: {value!r}"
+        )
+
+    @staticmethod
+    def _validate_power_status(value: PowerMetricStatus | str | None) -> str | None:
+        if value is None:
+            return None
+        if isinstance(value, PowerMetricStatus):
+            return value.value
+        if isinstance(value, str):
+            try:
+                return PowerMetricStatus(value).value
+            except ValueError as exc:
+                valid = ", ".join(m.value for m in PowerMetricStatus)
+                raise ValueError(
+                    f"Invalid power_status {value!r}; expected one of: {valid}"
+                ) from exc
+        raise ValueError(
+            f"Invalid power_status type {type(value).__name__}; "
+            "expected PowerMetricStatus, str, or None"
+        )
 
     @staticmethod
     def _apply_v1_to_v2(conn: sqlite3.Connection, backup_path_str: str) -> None:
         """Idempotent transactional migration from schema v1 to v2."""
-        existing_cols = {
-            str(r[1]) for r in conn.execute("PRAGMA table_info(process_events)").fetchall()
-        }
         now_utc = format_utc_from_ns(time.time_ns())
 
         conn.commit()
         conn.execute("BEGIN IMMEDIATE")
         try:
+            current_ver = MonitorDatabase._read_schema_version(conn)
+            if current_ver is not None and current_ver >= 2:
+                conn.commit()
+                return
+
+            existing_cols = {
+                str(r[1]) for r in conn.execute("PRAGMA table_info(process_events)").fetchall()
+            }
+
             for stmt in MIGRATION_V2_STATEMENTS:
                 conn.execute(stmt)
 
@@ -450,6 +581,11 @@ class MonitorDatabase:
         conn.commit()
         conn.execute("BEGIN IMMEDIATE")
         try:
+            current_ver = MonitorDatabase._read_schema_version(conn)
+            if current_ver is not None and current_ver >= 3:
+                conn.commit()
+                return
+
             conn.execute("DROP INDEX IF EXISTS uq_system_events_dedup")
             conn.execute(
                 """
@@ -480,6 +616,67 @@ class MonitorDatabase:
             conn.rollback()
             raise
 
+    @staticmethod
+    def _finalize_v3_to_v4_metadata(
+        conn: sqlite3.Connection,
+        now_utc: str,
+        backup_path_str: str,
+    ) -> None:
+        """Record schema v4 version bump and migration audit entry inside an open transaction."""
+        conn.execute(
+            "INSERT OR REPLACE INTO schema_meta(key, value) VALUES ('schema_version', '4')"
+        )
+        conn.execute(
+            """
+            INSERT INTO schema_migrations (
+                from_version, to_version, applied_utc, backup_path, status
+            ) VALUES (?, ?, ?, ?, ?)
+            """,
+            (3, 4, now_utc, backup_path_str, "ok"),
+        )
+
+    @staticmethod
+    def _apply_v3_to_v4(conn: sqlite3.Connection, backup_path_str: str) -> None:
+        """Idempotent transactional additive migration from schema v3 to v4.
+
+        Adds hybrid GPU identity/state/memory/power columns to gpu_metrics and
+        per-adapter GPU breakdown JSON to process_snapshots. Strictly additive
+        DDL with DEFAULT NULL; historical rows are never modified.
+        """
+        now_utc = format_utc_from_ns(time.time_ns())
+
+        conn.commit()
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            current_ver = MonitorDatabase._read_schema_version(conn)
+            if current_ver is not None and current_ver >= 4:
+                conn.commit()
+                return
+
+            gpu_existing_cols = {
+                str(r[1]) for r in conn.execute("PRAGMA table_info(gpu_metrics)").fetchall()
+            }
+            proc_existing_cols = {
+                str(r[1]) for r in conn.execute("PRAGMA table_info(process_snapshots)").fetchall()
+            }
+
+            for col_name, col_def in GPU_METRICS_V4_COLUMNS:
+                if col_name not in gpu_existing_cols:
+                    conn.execute(f"ALTER TABLE gpu_metrics ADD COLUMN {col_name} {col_def}")
+
+            for col_name, col_def in PROCESS_SNAPSHOTS_V4_COLUMNS:
+                if col_name not in proc_existing_cols:
+                    conn.execute(f"ALTER TABLE process_snapshots ADD COLUMN {col_name} {col_def}")
+
+            for idx_stmt in MIGRATION_V4_INDEXES:
+                conn.execute(idx_stmt)
+
+            MonitorDatabase._finalize_v3_to_v4_metadata(conn, now_utc, backup_path_str)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+
     def open(self) -> None:
         with self._lock:
             if self._conn is not None:
@@ -494,8 +691,7 @@ class MonitorDatabase:
             )
             conn.row_factory = sqlite3.Row
             try:
-                conn.execute("PRAGMA journal_mode=WAL;")
-                conn.execute("PRAGMA synchronous=NORMAL;")
+                # Apply non-mutating connection-local PRAGMAs before inspecting preexisting files
                 conn.execute("PRAGMA foreign_keys=ON;")
                 conn.execute(f"PRAGMA busy_timeout={int(self.busy_timeout_ms)};")
                 conn.execute("PRAGMA temp_store=MEMORY;")
@@ -509,8 +705,22 @@ class MonitorDatabase:
                         )
 
                 current_ver = self._read_schema_version(conn)
+                if preexisting_file and (current_ver is None or current_ver < 1):
+                    raise RuntimeError(
+                        f"Preexisting non-empty SQLite database has no valid schema_version "
+                        f"({self.db_path}); refusing to initialize or overwrite"
+                    )
+
+                if current_ver is not None and current_ver > DB_SCHEMA_VERSION:
+                    raise RuntimeError(
+                        f"Database schema v{current_ver} is newer than supported v{DB_SCHEMA_VERSION}"
+                    )
+
+                conn.execute("PRAGMA journal_mode=WAL;")
+                conn.execute("PRAGMA synchronous=NORMAL;")
+
                 if current_ver is None:
-                    # Brand-new or uninitialized database: create v1 base schema then migrate to latest
+                    # Brand-new or empty database: create v1 base schema then migrate to latest
                     conn.executescript(SCHEMA_SQL)
                     conn.execute(
                         "INSERT OR REPLACE INTO schema_meta(key, value) VALUES ('schema_version', '1')"
@@ -518,21 +728,10 @@ class MonitorDatabase:
                     conn.commit()
                     current_ver = 1
 
-                if current_ver > DB_SCHEMA_VERSION:
-                    raise RuntimeError(
-                        f"Database schema v{current_ver} is newer than supported v{DB_SCHEMA_VERSION}"
-                    )
-
                 if current_ver < DB_SCHEMA_VERSION:
                     backup_str = ""
                     if preexisting_file:
-                        stamp = time.strftime("%Y%m%d_%H%M%S", time.gmtime())
-                        backup_file = (
-                            self.db_path.parent
-                            / "backups"
-                            / f"{self.db_path.stem}.pre_v{DB_SCHEMA_VERSION}_{stamp}.bak.db"
-                        )
-                        self._create_online_backup(conn, backup_file)
+                        backup_file = self._create_unique_pre_migration_backup(conn)
                         self.last_migration_backup_path = backup_file
                         backup_str = str(backup_file)
                         logger.info(
@@ -547,6 +746,10 @@ class MonitorDatabase:
                     if current_ver < 3:
                         self._apply_v2_to_v3(conn, backup_str)
                         logger.info("Migrated SQLite schema from v2 to v3 (%s)", self.db_path)
+
+                    if current_ver < 4:
+                        self._apply_v3_to_v4(conn, backup_str)
+                        logger.info("Migrated SQLite schema from v3 to v4 (%s)", self.db_path)
 
                     ok_post, msg_post = self._validate_conn_integrity(conn)
                     if not ok_post:
@@ -732,8 +935,15 @@ class MonitorDatabase:
                                 status, util_gpu_percent, util_mem_percent,
                                 vram_total_bytes, vram_used_bytes, temp_c, power_w,
                                 power_limit_w, clock_graphics_mhz, clock_memory_mhz,
-                                fan_percent, fan_status, active_processes_json, provenance
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                fan_percent, fan_status, active_processes_json, provenance,
+                                adapter_luid, vendor_id, device_id, gpu_role, runtime_state,
+                                pnp_power_state, pnp_power_semantics, shared_mem_used_bytes,
+                                shared_mem_total_bytes, engines_json, raw_power_mw,
+                                power_status, power_anomaly_reason, nvml_authorized, pstate
+                            ) VALUES (
+                                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                            )
                             """,
                             [
                                 (
@@ -756,6 +966,23 @@ class MonitorDatabase:
                                     str(g.fan_status),
                                     g.active_processes_json,
                                     str(g.provenance),
+                                    g.adapter_luid,
+                                    g.vendor_id,
+                                    g.device_id,
+                                    g.gpu_role,
+                                    g.runtime_state,
+                                    g.pnp_power_state,
+                                    g.pnp_power_semantics,
+                                    g.shared_mem_used_bytes,
+                                    g.shared_mem_total_bytes,
+                                    g.engines_json,
+                                    g.raw_power_mw,
+                                    self._validate_power_status(g.power_status),
+                                    g.power_anomaly_reason,
+                                    self._normalize_optional_bool(
+                                        g.nvml_authorized, "nvml_authorized"
+                                    ),
+                                    g.pstate,
                                 )
                                 for g in item.gpus
                             ],
@@ -848,8 +1075,11 @@ class MonitorDatabase:
                                 name, exe_path, username, status, cpu_percent,
                                 ram_rss_bytes, ram_vms_bytes, disk_read_bytes_s,
                                 disk_write_bytes_s, gpu_vram_bytes, gpu_util_percent,
-                                net_connections, uptime_seconds, is_active, provenance
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                net_connections, uptime_seconds, is_active, provenance,
+                                gpu_usage_by_adapter_json
+                            ) VALUES (
+                                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                            )
                             """,
                             [
                                 (
@@ -873,6 +1103,7 @@ class MonitorDatabase:
                                     p.uptime_seconds,
                                     1 if p.is_active else 0,
                                     str(p.provenance),
+                                    p.gpu_usage_by_adapter_json,
                                 )
                                 for p in item.processes
                             ],

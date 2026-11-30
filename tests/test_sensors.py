@@ -20,6 +20,7 @@ from engine.windows_sensors import (
     STORAGE_ADAPTER_TEMPERATURE_PROPERTY,
     STORAGE_DEVICE_PROPERTY,
     STORAGE_DEVICE_TEMPERATURE_PROPERTY,
+    StorageDeviceInfo,
     WindowsNativeSensorMonitor,
     classify_storage_win32_error,
     parse_storage_device_descriptor,
@@ -156,7 +157,227 @@ def test_storage_win32_error_classification() -> None:
     assert classify_storage_win32_error(50) == SensorStatus.NOT_SUPPORTED
     assert classify_storage_win32_error(21) == SensorStatus.READ_ERROR
     assert classify_storage_win32_error(31) == SensorStatus.READ_ERROR
+    # Default ERROR_INVALID_PARAMETER (87) MUST remain READ_ERROR without proven USB context
     assert classify_storage_win32_error(87) == SensorStatus.READ_ERROR
+
+    # Proven USB temperature-property incompatibility -> NOT_SUPPORTED
+    assert (
+        classify_storage_win32_error(
+            87,
+            bus_type="USB",
+            property_id=STORAGE_DEVICE_TEMPERATURE_PROPERTY,
+            device_descriptor_ok=True,
+        )
+        == SensorStatus.NOT_SUPPORTED
+    )
+    assert (
+        classify_storage_win32_error(
+            87,
+            bus_type="USB",
+            property_id=STORAGE_ADAPTER_TEMPERATURE_PROPERTY,
+            device_descriptor_ok=True,
+        )
+        == SensorStatus.NOT_SUPPORTED
+    )
+
+    # Missing any precondition MUST keep 87 as READ_ERROR
+    assert (
+        classify_storage_win32_error(
+            87,
+            bus_type="USB",
+            property_id=STORAGE_DEVICE_TEMPERATURE_PROPERTY,
+            device_descriptor_ok=False,
+        )
+        == SensorStatus.READ_ERROR
+    )
+    assert (
+        classify_storage_win32_error(
+            87,
+            bus_type="USB",
+            property_id=STORAGE_DEVICE_PROPERTY,
+            device_descriptor_ok=True,
+        )
+        == SensorStatus.READ_ERROR
+    )
+    for non_usb_bus in ("NVMe", "SATA", "SCSI", "Unknown"):
+        assert (
+            classify_storage_win32_error(
+                87,
+                bus_type=non_usb_bus,
+                property_id=STORAGE_DEVICE_TEMPERATURE_PROPERTY,
+                device_descriptor_ok=True,
+            )
+            == SensorStatus.READ_ERROR
+        )
+
+
+def test_probe_physical_drive_usb_error_87_not_supported_and_generic_label() -> None:
+    """Isolated unit test (zero real hardware IOCTLs) verifying USB err=87 and generic label."""
+    valid_temp_buf = bytearray(40)
+    struct.pack_into("<IIhhH", valid_temp_buf, 0, 24, 40, 85, 80, 1)
+    struct.pack_into("<Hhhh", valid_temp_buf, 24, 0, 45, 80, 0)
+
+    class _NoopK32:
+        def CloseHandle(self, _h: object) -> int:
+            return 1
+
+    class _FakeStorageMonitor(WindowsNativeSensorMonitor):
+        def __init__(
+            self,
+            dev_map: dict[int, tuple[StorageDeviceInfo, int]],
+            ioctl_map: dict[tuple[int, int], tuple[bool, bytes, int, int]],
+            open_err_map: dict[int, int] | None = None,
+        ) -> None:
+            super().__init__(enable_pdh_cpu_clock=False, enable_battery=False, enable_nvme_smart=False)
+            self._k32 = _NoopK32()  # type: ignore[assignment]
+            self._dev_map = dev_map
+            self._ioctl_map = ioctl_map
+            self._open_err_map = open_err_map or {}
+
+        def _query_device_info(self, drive_index: int) -> tuple[StorageDeviceInfo | None, int]:
+            return self._dev_map[drive_index]
+
+        def _open_drive_handle(self, drive_index: int, desired_access: int) -> tuple[int | None, int]:
+            if drive_index in self._open_err_map:
+                return (None, self._open_err_map[drive_index])
+            return (100 + drive_index, 0)
+
+        def _ioctl_storage_query(
+            self, handle: int, property_id: int, out_size: int = 1024
+        ) -> tuple[bool, bytes, int, int]:
+            drive_index = handle - 100
+            return self._ioctl_map[(drive_index, property_id)]
+
+    mon = _FakeStorageMonitor(
+        dev_map={
+            0: (
+                StorageDeviceInfo(
+                    vendor="WD",
+                    model="WD PC SN740 SDDPNQD-512G-1002",
+                    revision="73110000",
+                    bus_type_code=17,
+                    bus_type="NVMe",
+                    win32_error=0,
+                ),
+                0,
+            ),
+            1: (
+                StorageDeviceInfo(
+                    vendor="WDC",
+                    model="PC SN530",
+                    revision="1.0",
+                    bus_type_code=17,
+                    bus_type="NVMe",
+                    win32_error=0,
+                ),
+                0,
+            ),
+            2: (
+                StorageDeviceInfo(
+                    vendor="WDC WD10",
+                    model="JPVX-22JC3T0",
+                    revision="1.02",
+                    bus_type_code=7,
+                    bus_type="USB",
+                    win32_error=0,
+                ),
+                0,
+            ),
+            3: (
+                StorageDeviceInfo(
+                    vendor="Generic",
+                    model="USB Drive",
+                    revision="1.0",
+                    bus_type_code=7,
+                    bus_type="USB",
+                    win32_error=5,
+                ),
+                5,
+            ),
+            4: (
+                StorageDeviceInfo(
+                    vendor="Samsung",
+                    model="870 EVO",
+                    revision="1.0",
+                    bus_type_code=11,
+                    bus_type="SATA",
+                    win32_error=0,
+                ),
+                0,
+            ),
+            5: (
+                StorageDeviceInfo(
+                    vendor="WDC WD10",
+                    model="USB OpenFail",
+                    revision="1.0",
+                    bus_type_code=7,
+                    bus_type="USB",
+                    win32_error=0,
+                ),
+                0,
+            ),
+        },
+        ioctl_map={
+            (0, STORAGE_DEVICE_TEMPERATURE_PROPERTY): (True, bytes(valid_temp_buf), len(valid_temp_buf), 0),
+            (1, STORAGE_DEVICE_TEMPERATURE_PROPERTY): (False, b"", 0, 87),
+            (1, STORAGE_ADAPTER_TEMPERATURE_PROPERTY): (False, b"", 0, 87),
+            (2, STORAGE_DEVICE_TEMPERATURE_PROPERTY): (False, b"", 0, 87),
+            (2, STORAGE_ADAPTER_TEMPERATURE_PROPERTY): (False, b"", 0, 87),
+            (3, STORAGE_DEVICE_TEMPERATURE_PROPERTY): (False, b"", 0, 87),
+            (3, STORAGE_ADAPTER_TEMPERATURE_PROPERTY): (False, b"", 0, 87),
+            (4, STORAGE_DEVICE_TEMPERATURE_PROPERTY): (False, b"", 0, 87),
+            (4, STORAGE_ADAPTER_TEMPERATURE_PROPERTY): (False, b"", 0, 87),
+        },
+        open_err_map={5: 87},
+    )
+
+    # 1. NVMe drive returning temperature -> AVAILABLE with generic Storage Temperature label
+    r0 = mon.probe_physical_drive(0)
+    assert r0 is not None
+    assert r0.reading.status == SensorStatus.AVAILABLE
+    assert r0.reading.value == 45.0
+    assert r0.reading.sensor_name == "Storage Temperature (PhysicalDrive0)"
+    assert r0.reading.hardware_type == "storage"
+    assert r0.reading.sensor_type == "temperature"
+    assert r0.reading.unit == "C"
+    assert r0.reading.source_provider == "windows_storage_ioctl"
+
+    # 2. NVMe drive returning ERROR_INVALID_PARAMETER (87) -> MUST remain READ_ERROR
+    r1 = mon.probe_physical_drive(1)
+    assert r1 is not None
+    assert r1.reading.status == SensorStatus.READ_ERROR
+    assert r1.reading.sensor_name == "Storage Temperature (PhysicalDrive1)"
+    assert "win32_error=87" in r1.reading.detail
+
+    # 3. USB drive (dev_prop_err=0) returning 87 -> NOT_SUPPORTED with win32_error=87 preserved
+    r2 = mon.probe_physical_drive(2)
+    assert r2 is not None
+    assert r2.reading.status == SensorStatus.NOT_SUPPORTED
+    assert r2.reading.value is None
+    assert r2.reading.sensor_name == "Storage Temperature (PhysicalDrive2)"
+    assert r2.reading.hardware_name == "PhysicalDrive2 (WDC WD10 JPVX-22JC3T0)"
+    assert "bus=USB" in r2.reading.detail
+    assert "dev_prop_err=0" in r2.reading.detail
+    assert "win32_error=87" in r2.reading.detail
+
+    # 4. USB drive where StorageDeviceProperty failed (dev_err=5) -> MUST remain READ_ERROR
+    r3 = mon.probe_physical_drive(3)
+    assert r3 is not None
+    assert r3.reading.status == SensorStatus.READ_ERROR
+    assert "win32_error=87" in r3.reading.detail
+
+    # 5. SATA drive returning ERROR_INVALID_PARAMETER (87) -> MUST remain READ_ERROR
+    r4 = mon.probe_physical_drive(4)
+    assert r4 is not None
+    assert r4.reading.status == SensorStatus.READ_ERROR
+    assert "bus=SATA" in r4.reading.detail
+    assert "win32_error=87" in r4.reading.detail
+
+    # 6. USB drive where CreateFileW open fails with 87 -> MUST remain READ_ERROR (not IOCTL prop mismatch)
+    r5 = mon.probe_physical_drive(5)
+    assert r5 is not None
+    assert r5.reading.status == SensorStatus.READ_ERROR
+    assert "open_failed(generic_read) win32_error=87" in r5.reading.detail
 
 
 def test_parse_storage_device_and_temperature_descriptors() -> None:

@@ -1,0 +1,520 @@
+{
+  "stage": "4.5",
+  "is_admin": true,
+  "session_id": "5fc60043e49b459ea6a7b73efbfb230e",
+  "database_path": "C:\\Users\\elito\\OneDrive\\Documentos\\Dev\\system_monitor\\data\\soak_smoke_v2.db",
+  "progress_jsonl_path": "C:\\Users\\elito\\OneDrive\\Documentos\\Dev\\system_monitor\\logs\\soak_test_stage45_progress.jsonl",
+  "duration_target_seconds": 120.0,
+  "duration_actual_seconds": 124.52,
+  "retention_protection_in_memory": {
+    "retention_cleanup_interval_minutes": 122,
+    "retention_days_raw": 3650,
+    "retention_days_events": 3650
+  },
+  "checkpoints_recorded": 5,
+  "spawned_short_procs_summary": {
+    "spawned_total": 6,
+    "correlated_both": 6,
+    "created_only": 0,
+    "terminated_only": 0,
+    "unmatched": 0,
+    "capture_rate_pct": 100.0,
+    "raw_pid_only_keys": 7,
+    "pid_reuse_collisions_filtered": 1,
+    "ambiguous_matches": 0,
+    "inconsistent_correlation": false
+  },
+  "teardown": {
+    "consumer_thread_alive_after_stop": false,
+    "orphan_session_exists_after_stop": false,
+    "orphan_session_guid_after_stop": null,
+    "query_rc_after_stop": 4201,
+    "verified_removed": true
+  },
+  "consistency_audit": {
+    "last_checkpoint_vs_final": {
+      "last_checkpoint_index": 5,
+      "last_checkpoint_elapsed_s": 123.0,
+      "final_elapsed_s": 124.52,
+      "tail_seconds_after_last_checkpoint": 1.52,
+      "last_checkpoint_buffer_depth": 1,
+      "samples_collected_delta_post_checkpoint": 2,
+      "samples_flushed_delta_post_checkpoint": 3,
+      "events_received_delta_post_checkpoint": 5,
+      "events_processed_delta_post_checkpoint": 9,
+      "short_lived_delta_post_checkpoint": 4,
+      "monotonic_non_decreasing": true,
+      "explanation": "Post-checkpoint deltas reflect ticks collected after the last periodic checkpoint, the final buffer flush, and ETW real-time buffer drain during stop()."
+    },
+    "sqlite_vs_engine": {
+      "engine_samples_collected": 61,
+      "engine_samples_flushed": 61,
+      "db_session_samples": 61,
+      "samples_exact_match": true,
+      "db_etw_stats_final_received": 644,
+      "db_etw_stats_final_processed": 644,
+      "engine_etw_final_received": 644,
+      "engine_etw_final_processed": 644,
+      "etw_stats_exact_match": true
+    },
+    "etw_event_accounting": {
+      "final_events_received": 644,
+      "final_events_processed": 644,
+      "rundown_received": 310,
+      "db_etw_created_rows": 167,
+      "db_etw_terminated_rows": 167,
+      "db_etw_short_lived_rows": 166,
+      "db_derived_process_event_rows": 2,
+      "db_total_process_event_rows": 502,
+      "reconciled_core_events": 644,
+      "unaccounted_delta": 0,
+      "short_lived_exact_match": true,
+      "formula": "events_processed == rundown_received + created + terminated (short_lived is derived per terminated <= 5s)"
+    }
+  },
+  "categories": {
+    "etw": {
+      "status": "APROVADA",
+      "metrics": [
+        {
+          "metric": "etw_session_active",
+          "value": "running",
+          "limit": "running continuously",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "app_queue_dropped",
+          "value": 0,
+          "limit": "== 0",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "max_raw_queue_depth",
+          "value": 4,
+          "limit": "< 1024",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "etw_events_lost",
+          "value": 0,
+          "limit": "== 0",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "etw_buffers_lost",
+          "value": 0,
+          "limit": "== 0",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "short_lived_capture_rate_pct",
+          "value": 100.0,
+          "limit": ">= 98.0% and <= 100.0% (1-to-1 instance identity match)",
+          "status": "APROVADA",
+          "note": "matched=6/6; pid_reuse_filtered=1",
+          "observational": false
+        },
+        {
+          "metric": "etw_clean_teardown",
+          "value": true,
+          "limit": "thread stopped & session removed (rc=4201)",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "active_vs_os_tracking_trend",
+          "value": {
+            "samples": 5,
+            "initial_diff": -1,
+            "final_diff": -1,
+            "min_diff": -1,
+            "max_diff": 0,
+            "avg_diff": -0.4,
+            "trend_diff_per_hour": -0.056
+          },
+          "limit": "observational (evolution & trend recorded; not an isolated fail criterion)",
+          "status": "INCONCLUSIVA",
+          "note": "Observational: preserved for drift analysis; does not block category approval",
+          "observational": true
+        }
+      ],
+      "summary": {
+        "events_received": 644,
+        "events_processed": 644,
+        "rundown_received": 310,
+        "etw_events_lost": 0,
+        "etw_buffers_lost": 0,
+        "app_queue_dropped": 0,
+        "short_lived_detected": 166,
+        "short_lived_correlation": {
+          "spawned_total": 6,
+          "correlated_both": 6,
+          "created_only": 0,
+          "terminated_only": 0,
+          "unmatched": 0,
+          "capture_rate_pct": 100.0,
+          "raw_pid_only_keys": 7,
+          "pid_reuse_collisions_filtered": 1,
+          "ambiguous_matches": 0,
+          "inconsistent_correlation": false
+        },
+        "tracking_trend": {
+          "samples": 5,
+          "initial_diff": -1,
+          "final_diff": -1,
+          "min_diff": -1,
+          "max_diff": 0,
+          "avg_diff": -0.4,
+          "trend_diff_per_hour": -0.056
+        }
+      },
+      "observational_inconclusive": [
+        "active_vs_os_tracking_trend"
+      ]
+    },
+    "monitor_engine": {
+      "status": "APROVADA",
+      "metrics": [
+        {
+          "metric": "samples_continuity",
+          "value": 61,
+          "limit": ">= 54 (elapsed=124.5s)",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "flush_completeness",
+          "value": {
+            "collected": 61,
+            "flushed": 61
+          },
+          "limit": "flushed == collected",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "memory_max_rss_mb",
+          "value": 72.01,
+          "limit": "<= 110.0 MB",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "memory_rss_drift_mb",
+          "value": -28.18,
+          "limit": "<= +15.0 MB (post-warmup vs tail)",
+          "status": "APROVADA",
+          "note": "trend_mb_per_hour=-1618.086",
+          "observational": false
+        },
+        {
+          "metric": "steady_avg_cpu_pct",
+          "value": 0.13,
+          "limit": "<= 2.5%",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "handles_drift",
+          "value": -5,
+          "limit": "<= +50 handles (post-warmup baseline vs final)",
+          "status": "APROVADA",
+          "note": "initial=256, post_warmup=341 (ckpt#2 @ 32.5s), startup_growth=85, final=336, max_post_warmup=342, rule=short_run_post_warmup(index>=1,samples_collected>0)",
+          "observational": false
+        },
+        {
+          "metric": "threads_drift",
+          "value": -4,
+          "limit": "<= +2 threads (post-warmup baseline vs final)",
+          "status": "APROVADA",
+          "note": "initial=9, post_warmup=11 (ckpt#2 @ 32.5s), startup_growth=2, final=7, rule=short_run_post_warmup(index>=1,samples_collected>0)",
+          "observational": false
+        },
+        {
+          "metric": "unhandled_engine_errors",
+          "value": 0,
+          "limit": "== 0",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        }
+      ],
+      "summary": {
+        "memory_profile": {
+          "initial_mb": 70.11,
+          "post_warmup_mb": 72.01,
+          "avg_mb": 54.72,
+          "max_mb": 72.01,
+          "final_mb": 33.14,
+          "tail_window_avg_mb": 43.83,
+          "drift_mb": -28.18,
+          "trend_mb_per_hour": -1618.086
+        },
+        "handles_profile": {
+          "initial": 256,
+          "post_warmup_index": 2,
+          "post_warmup_elapsed_s": 32.5,
+          "post_warmup_baseline": 341,
+          "startup_growth": 85,
+          "min_absolute": 256,
+          "max_absolute": 342,
+          "min_post_warmup": 336,
+          "max_post_warmup": 342,
+          "final": 336,
+          "total_delta_from_initial": 80,
+          "drift_post_warmup": -5,
+          "max_excursion_post_warmup": 1,
+          "trend_per_hour": -167.14,
+          "baseline_rule": "short_run_post_warmup(index>=1,samples_collected>0)"
+        },
+        "threads_profile": {
+          "initial": 9,
+          "post_warmup_index": 2,
+          "post_warmup_elapsed_s": 32.5,
+          "post_warmup_baseline": 11,
+          "startup_growth": 2,
+          "min_absolute": 7,
+          "max_absolute": 11,
+          "min_post_warmup": 7,
+          "max_post_warmup": 11,
+          "final": 7,
+          "total_delta_from_initial": -2,
+          "drift_post_warmup": -4,
+          "max_excursion_post_warmup": 0,
+          "trend_per_hour": -143.133,
+          "baseline_rule": "short_run_post_warmup(index>=1,samples_collected>0)"
+        },
+        "steady_avg_cpu_pct": 0.13,
+        "handles_initial": 256,
+        "handles_post_warmup": 341,
+        "handles_startup_growth": 85,
+        "handles_final": 336,
+        "handles_drift": -5,
+        "handles_total_delta_from_initial": 80,
+        "threads_initial": 9,
+        "threads_post_warmup": 11,
+        "threads_startup_growth": 2,
+        "threads_final": 7,
+        "threads_drift": -4,
+        "threads_total_delta_from_initial": -2
+      },
+      "observational_inconclusive": []
+    },
+    "sensors": {
+      "status": "APROVADA",
+      "metrics": [
+        {
+          "metric": "polling_process_snapshots_coverage_pct",
+          "value": 100.0,
+          "limit": ">= 99.0% (scheduled eligible samples)",
+          "status": "APROVADA",
+          "note": "eligible=60/60 (raw=60/61=98.36%, sub_interval_skipped=1, missing_startup=0, missing_steady=0)",
+          "observational": false
+        },
+        {
+          "metric": "asus_atkacpi_available_readings",
+          "value": 244,
+          "limit": "> 0",
+          "status": "APROVADA",
+          "note": "Requires host ASUS ATKACPI driver (unavailable in non-ASUS/restricted sandbox)",
+          "observational": false
+        },
+        {
+          "metric": "nvml_gpu_available_readings",
+          "value": 305,
+          "limit": "> 0",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "windows_pdh_derived_clock_readings",
+          "value": 122,
+          "limit": "> 0",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "nvme_drive0_smart_readings",
+          "value": 61,
+          "limit": "> 0",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "nvme_drive1_smart_readings",
+          "value": 61,
+          "limit": "> 0",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        }
+      ],
+      "summary": {
+        "polling_snapshots_coverage_pct": 100.0,
+        "snapshot_coverage_detail": {
+          "process_sample_interval_seconds": 2.0,
+          "total_samples": 61,
+          "raw_samples_with_snapshots": 60,
+          "raw_coverage_pct": 98.36,
+          "eligible_samples": 60,
+          "eligible_with_snapshots": 60,
+          "eligible_coverage_pct": 100.0,
+          "sub_interval_skipped_count": 1,
+          "sub_interval_skipped_samples": [
+            {
+              "sample_id": 61,
+              "delta_since_last_poll_s": 1.4467,
+              "snap_cnt": 0
+            }
+          ],
+          "missing_at_startup_count": 0,
+          "missing_at_startup_sample_ids": [],
+          "missing_steady_state_count": 0,
+          "missing_steady_state_sample_ids": []
+        },
+        "available_readings_by_provider": {
+          "asus_atkacpi": 244,
+          "nvml": 305,
+          "psutil": 61,
+          "windows_pdh": 122,
+          "windows_power": 122,
+          "windows_storage_ioctl": 122
+        },
+        "nvme_available_by_sensor": {
+          "SSD Temperature (PhysicalDrive0)": 61,
+          "SSD Temperature (PhysicalDrive1)": 61
+        }
+      },
+      "observational_inconclusive": []
+    },
+    "sqlite": {
+      "status": "APROVADA",
+      "metrics": [
+        {
+          "metric": "sqlite_quick_check",
+          "value": "ok",
+          "limit": "== 'ok'",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "sqlite_foreign_key_violations",
+          "value": 0,
+          "limit": "== 0",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "preexisting_history_preserved",
+          "value": true,
+          "limit": "all table deltas >= 0 (no historical rows deleted)",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "wal_size_post_close_kb",
+          "value": 0.0,
+          "limit": "<= 512.0 KB",
+          "status": "APROVADA",
+          "note": "",
+          "observational": false
+        },
+        {
+          "metric": "disk_growth_mb_per_hour",
+          "value": 22.5,
+          "limit": "<= 60.0 MB/h (gating for >= 10 min runs; observational for short runs)",
+          "status": "INCONCLUSIVA",
+          "note": "Observational on short runs (<600s); does not block category approval",
+          "observational": true
+        }
+      ],
+      "summary": {
+        "pre_table_counts": {
+          "sessions": 0,
+          "samples": 0,
+          "cpu_metrics": 0,
+          "ram_metrics": 0,
+          "gpu_metrics": 0,
+          "disk_metrics": 0,
+          "network_metrics": 0,
+          "sensor_readings": 0,
+          "process_snapshots": 0,
+          "process_events": 0,
+          "startup_events": 0,
+          "system_events": 0,
+          "etw_stats": 0,
+          "alerts": 0,
+          "user_markers": 0,
+          "engine_logs": 0,
+          "schema_migrations": 2
+        },
+        "post_table_counts": {
+          "sessions": 1,
+          "samples": 61,
+          "cpu_metrics": 61,
+          "ram_metrics": 61,
+          "gpu_metrics": 61,
+          "disk_metrics": 183,
+          "network_metrics": 122,
+          "sensor_readings": 1281,
+          "process_snapshots": 1802,
+          "process_events": 502,
+          "startup_events": 1,
+          "system_events": 65,
+          "etw_stats": 5,
+          "alerts": 0,
+          "user_markers": 0,
+          "engine_logs": 2,
+          "schema_migrations": 2
+        },
+        "delta_table_counts": {
+          "sessions": 1,
+          "samples": 61,
+          "cpu_metrics": 61,
+          "ram_metrics": 61,
+          "gpu_metrics": 61,
+          "disk_metrics": 183,
+          "network_metrics": 122,
+          "sensor_readings": 1281,
+          "process_snapshots": 1802,
+          "process_events": 502,
+          "startup_events": 1,
+          "system_events": 65,
+          "etw_stats": 5,
+          "alerts": 0,
+          "user_markers": 0,
+          "engine_logs": 2,
+          "schema_migrations": 0
+        },
+        "db_growth_kb": 797.1,
+        "disk_growth_mb_per_hour": 22.5,
+        "post_close_wal_kb": 0.0
+      },
+      "observational_inconclusive": [
+        "disk_growth_mb_per_hour"
+      ]
+    }
+  },
+  "overall_status": "APROVADA"
+}

@@ -43,6 +43,7 @@ ERROR_INVALID_FUNCTION = 1
 ERROR_FILE_NOT_FOUND = 2
 ERROR_ACCESS_DENIED = 5
 ERROR_NOT_SUPPORTED = 50
+ERROR_INVALID_PARAMETER = 87
 
 STORAGE_BUS_TYPES: dict[int, str] = {
     0: "Unknown",
@@ -117,11 +118,31 @@ class StorageProbeResult:
     reading: SensorReading
 
 
-def classify_storage_win32_error(err: int) -> SensorStatus:
-    """Map Win32 storage IOCTL error codes to explicit SensorStatus values."""
+def classify_storage_win32_error(
+    err: int,
+    *,
+    bus_type: str | None = None,
+    property_id: int | None = None,
+    device_descriptor_ok: bool = False,
+) -> SensorStatus:
+    """Map Win32 storage IOCTL error codes to explicit SensorStatus values.
+
+    ERROR_INVALID_PARAMETER (87) defaults to READ_ERROR and is mapped to
+    NOT_SUPPORTED strictly when the device descriptor query already succeeded
+    on a USB bus and the rejected query is a storage temperature property
+    (PropertyId 51/52), which USB Mass Storage (USBSTOR) bridges commonly reject.
+    """
     if err == ERROR_ACCESS_DENIED:
         return SensorStatus.UNAVAILABLE
     if err in (ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED):
+        return SensorStatus.NOT_SUPPORTED
+    if (
+        err == ERROR_INVALID_PARAMETER
+        and device_descriptor_ok
+        and bus_type == "USB"
+        and property_id
+        in (STORAGE_DEVICE_TEMPERATURE_PROPERTY, STORAGE_ADAPTER_TEMPERATURE_PROPERTY)
+    ):
         return SensorStatus.NOT_SUPPORTED
     return SensorStatus.READ_ERROR
 
@@ -649,6 +670,9 @@ class WindowsNativeSensorMonitor:
         property_id: int,
         property_name: str,
         scope: str,
+        *,
+        bus_type: str | None = None,
+        device_descriptor_ok: bool = False,
     ) -> StorageTemperatureQueryResult:
         """Query PropertyId 52 (device) or 51 (adapter) read-only, trying metadata_0 then GENERIC_READ."""
         last_mode = "metadata_0"
@@ -691,10 +715,18 @@ class WindowsNativeSensorMonitor:
                 )
 
             last_err = io_err
-            last_status = classify_storage_win32_error(io_err)
+            last_status = classify_storage_win32_error(
+                io_err,
+                bus_type=bus_type,
+                property_id=property_id,
+                device_descriptor_ok=device_descriptor_ok,
+            )
             last_detail = f"ioctl({property_id},{mode_name})_failed win32_error={io_err} bytes={nbytes}"
             # If metadata_0 fails with ACCESS_DENIED or INVALID_PARAMETER, retry with GENERIC_READ
-            if access == METADATA_ACCESS_ONLY and io_err in (ERROR_ACCESS_DENIED, 87):
+            if access == METADATA_ACCESS_ONLY and io_err in (
+                ERROR_ACCESS_DENIED,
+                ERROR_INVALID_PARAMETER,
+            ):
                 continue
             break
 
@@ -723,6 +755,7 @@ class WindowsNativeSensorMonitor:
         assert dev_info is not None
 
         hw_label = f"{dev_name} ({dev_info.display_model})" if dev_info.display_model else dev_name
+        dev_desc_ok = dev_err == 0
 
         # 1. Always query StorageDeviceTemperatureProperty (52) first
         dev_temp = self._query_temperature_property(
@@ -730,6 +763,8 @@ class WindowsNativeSensorMonitor:
             property_id=STORAGE_DEVICE_TEMPERATURE_PROPERTY,
             property_name="StorageDeviceTemperatureProperty",
             scope="device",
+            bus_type=dev_info.bus_type,
+            device_descriptor_ok=dev_desc_ok,
         )
 
         # 2. Separately query StorageAdapterTemperatureProperty (51) if device temp unavailable
@@ -740,18 +775,20 @@ class WindowsNativeSensorMonitor:
                 property_id=STORAGE_ADAPTER_TEMPERATURE_PROPERTY,
                 property_name="StorageAdapterTemperatureProperty",
                 scope="adapter",
+                bus_type=dev_info.bus_type,
+                device_descriptor_ok=dev_desc_ok,
             )
 
-        # Choose active reading WITHOUT mislabeling adapter temperature as individual SSD temperature
+        # Choose active reading WITHOUT mislabeling adapter temperature as individual device temperature
         if dev_temp.status == SensorStatus.AVAILABLE:
             chosen = dev_temp
-            sensor_name = f"SSD Temperature ({dev_name})"
+            sensor_name = f"Storage Temperature ({dev_name})"
         elif adapter_temp is not None and adapter_temp.status == SensorStatus.AVAILABLE:
             chosen = adapter_temp
             sensor_name = f"Storage Adapter Temperature ({dev_name})"
         else:
             chosen = dev_temp
-            sensor_name = f"SSD Temperature ({dev_name})"
+            sensor_name = f"Storage Temperature ({dev_name})"
 
         detail = (
             f"device={dev_name} vendor={dev_info.vendor or 'unknown'} "

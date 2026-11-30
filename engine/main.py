@@ -13,7 +13,9 @@ import sys
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from engine.collector import TelemetryCollector, build_session_record
 from engine.config import AppConfig, load_config
@@ -25,18 +27,34 @@ from engine.event_monitor import (
     EventLogMonitor,
     ScmClassificationConfig,
 )
+from engine.instance_lock import DataDirLock
 from engine.logging_setup import setup_logging
-from shared.constants import APP_VERSION, DataProvenance
+from shared.constants import (
+    APP_VERSION,
+    DB_SCHEMA_VERSION,
+    SERVICE_NAME,
+    DataProvenance,
+    SessionPhase,
+)
 from shared.models import StartupEvent, TelemetryBatchItem
 
 logger = logging.getLogger("wsm.engine")
 
 
 class MonitorEngine:
-    """Core background telemetry engine."""
+    """Core background telemetry engine (decoupled from Windows SCM)."""
 
-    def __init__(self, config: AppConfig) -> None:
+    def __init__(
+        self,
+        config: AppConfig,
+        *,
+        service_mode: bool = False,
+        instance_lock: DataDirLock | None = None,
+        enable_ipc: bool | None = None,
+        phase_refresh_callback: Callable[[], tuple[SessionPhase | None, bool | None]] | None = None,
+    ) -> None:
         self.config = config
+        self.service_mode = service_mode
         self.session_id = uuid.uuid4().hex
         self.db = MonitorDatabase(
             db_path=config.resolved_db_path,
@@ -67,7 +85,20 @@ class MonitorEngine:
             max_queue_size=config.engine.etw_queue_max_size,
             short_lived_threshold_ms=config.engine.etw_short_lived_threshold_ms,
         )
+        self._instance_lock = instance_lock
+        self._lock_acquired_internally = False
+        self._enable_ipc = config.engine.enable_ipc if enable_ipc is None else bool(enable_ipc)
+        self._ipc_server: Any = None
+        self._phase_refresh_callback = phase_refresh_callback
+
         self._stop_event = threading.Event()
+        self._snapshot_lock = threading.Lock()
+        self._latest_item: TelemetryBatchItem | None = None
+        self._engine_start_utc: str = ""
+        self._windows_boot_utc: str = ""
+        self._engine_start_mono: float = 0.0
+        self._service_state: str = "stopped"
+
         self._buffer: list[TelemetryBatchItem] = []
         self._samples_collected = 0
         self._samples_flushed = 0
@@ -84,66 +115,252 @@ class MonitorEngine:
     def samples_flushed(self) -> int:
         return self._samples_flushed
 
+    @property
+    def buffer_depth(self) -> int:
+        return len(self._buffer)
+
+    @property
+    def ipc_server(self) -> Any:
+        return self._ipc_server
+
+    def set_session_phase_override(
+        self,
+        phase: SessionPhase | None,
+        *,
+        mark_boot_completed: bool | None = None,
+    ) -> None:
+        """Delegate session phase override cleanly to TelemetryCollector."""
+        self.collector.set_phase_override(phase, mark_boot_completed=mark_boot_completed)
+
+    def get_status_snapshot(self) -> dict[str, Any]:
+        """Build a minimized, privacy-safe live status snapshot for read-only IPC consumers."""
+        now_ns = time.time_ns()
+        with self._snapshot_lock:
+            item = self._latest_item
+            state = self._service_state
+            started_utc = self._engine_start_utc
+            boot_utc = self._windows_boot_utc
+            start_mono = self._engine_start_mono
+            samples_collected = self._samples_collected
+            samples_flushed = self._samples_flushed
+
+        uptime_s = round(max(0.0, time.monotonic() - start_mono), 1) if start_mono > 0 else 0.0
+        etw_st = self.etw_monitor.build_stats_record()
+
+        latest_metrics: dict[str, Any] | None = None
+        current_phase = str(SessionPhase.NORMAL)
+        rss_mb = 0.0
+        cpu_pct = 0.0
+        if item is not None:
+            current_phase = str(item.session_phase)
+            rss_mb = item.engine_rss_mb
+            cpu_pct = item.engine_cpu_percent
+            latest_metrics = {
+                "timestamp_utc": item.timestamp_utc,
+                "cpu_percent": item.cpu.total_percent,
+                "cpu_freq_mhz": item.cpu.freq_current_mhz,
+                "cpu_temp_c": item.cpu.temp_c,
+                "cpu_temp_status": str(item.cpu.temp_status),
+                "ram_percent": item.ram.percent,
+                "ram_used_bytes": item.ram.used_bytes,
+                "ram_total_bytes": item.ram.total_bytes,
+                "gpus": [
+                    {
+                        "gpu_index": g.gpu_index,
+                        "name": g.name,
+                        "status": str(g.status),
+                        "util_gpu_percent": g.util_gpu_percent,
+                        "temp_c": g.temp_c,
+                        "power_w": g.power_w,
+                        "vram_used_bytes": g.vram_used_bytes,
+                        "vram_total_bytes": g.vram_total_bytes,
+                        "adapter_luid": g.adapter_luid,
+                        "vendor_id": g.vendor_id,
+                        "device_id": g.device_id,
+                        "gpu_role": g.gpu_role,
+                        "runtime_state": g.runtime_state,
+                        "pnp_power_state": g.pnp_power_state,
+                        "pnp_power_semantics": g.pnp_power_semantics,
+                        "shared_mem_used_bytes": g.shared_mem_used_bytes,
+                        "shared_mem_total_bytes": g.shared_mem_total_bytes,
+                        "power_status": (
+                            str(g.power_status) if g.power_status is not None else None
+                        ),
+                        "nvml_authorized": g.nvml_authorized,
+                        "pstate": g.pstate,
+                    }
+                    for g in item.gpus
+                ],
+                "sensors": [
+                    {
+                        "hardware_type": s.hardware_type,
+                        "sensor_name": s.sensor_name,
+                        "value": s.value,
+                        "unit": s.unit,
+                        "status": str(s.status),
+                        "source_provider": s.source_provider,
+                        "provenance": str(s.provenance),
+                    }
+                    for s in item.sensors
+                ],
+            }
+
+        return {
+            "schema_version": 1,
+            "app_version": APP_VERSION,
+            "service_name": SERVICE_NAME,
+            "service_state": state,
+            "service_mode": self.service_mode,
+            "session_id": self.session_id,
+            "started_utc": started_utc,
+            "windows_boot_utc": boot_utc,
+            "uptime_seconds": uptime_s,
+            "snapshot_utc": format_utc_from_ns(now_ns),
+            "session_phase": current_phase,
+            "engine": {
+                "samples_collected": samples_collected,
+                "samples_flushed": samples_flushed,
+                "engine_rss_mb": rss_mb,
+                "engine_cpu_percent": cpu_pct,
+                "db_schema_version": DB_SCHEMA_VERSION,
+            },
+            "etw": {
+                "session_status": etw_st.session_status,
+                "events_received": etw_st.events_received,
+                "events_processed": etw_st.events_processed,
+                "etw_events_lost": etw_st.etw_events_lost,
+                "etw_buffers_lost": etw_st.etw_buffers_lost,
+                "app_queue_dropped": etw_st.app_queue_dropped,
+                "active_tracked_processes": etw_st.active_tracked_processes,
+                "short_lived_detected": etw_st.short_lived_detected,
+                "last_event_utc": etw_st.last_event_utc,
+                "last_activity_utc": etw_st.last_activity_utc,
+            },
+            "latest_metrics": latest_metrics,
+        }
+
     def start(self) -> None:
         if self._started:
             return
-        self.db.open()
 
-        start_ns = time.time_ns()
-        session = build_session_record(self.session_id, start_ns)
-        self.db.register_session(session)
-
-        self.db.insert_startup_events(
-            self.session_id,
-            [
-                StartupEvent(
-                    timestamp_utc=session.engine_start_utc,
-                    timestamp_ns=start_ns,
-                    category="engine_lifecycle",
-                    source_name="MonitorEngine",
-                    description=(
-                        f"MonitorEngine v{APP_VERSION} started active collection "
-                        f"(Windows boot: {session.windows_boot_utc})"
-                    ),
-                    status="started",
-                    provenance=DataProvenance.MEASURED,
+        if self._instance_lock is not None and not self._instance_lock.is_held:
+            lock_res = self._instance_lock.acquire()
+            if not lock_res.acquired:
+                raise RuntimeError(
+                    f"Another MonitorEngine instance already holds data-directory lock "
+                    f"'{lock_res.lock_path}' ({lock_res.reason}, win32_error={lock_res.win32_error})"
                 )
-            ],
-        )
-        self.db.insert_engine_log(
-            session_id=self.session_id,
-            timestamp_utc=session.engine_start_utc,
-            timestamp_ns=start_ns,
-            level="INFO",
-            component="engine",
-            message=f"Engine started (session={self.session_id})",
-        )
+            self._lock_acquired_internally = True
 
-        self.collector.initialize()
-        if self.config.engine.enable_etw:
-            self.etw_monitor.start()
-            self.collector.processes.set_etw_active(self.etw_monitor.is_running)
+        try:
+            self.db.open()
+
+            start_ns = time.time_ns()
+            session = build_session_record(self.session_id, start_ns)
+            self.db.register_session(session)
+
+            with self._snapshot_lock:
+                self._engine_start_utc = session.engine_start_utc
+                self._windows_boot_utc = session.windows_boot_utc
+                self._engine_start_mono = time.monotonic()
+                self._service_state = "running"
+
+            self.db.insert_startup_events(
+                self.session_id,
+                [
+                    StartupEvent(
+                        timestamp_utc=session.engine_start_utc,
+                        timestamp_ns=start_ns,
+                        category="engine_lifecycle",
+                        source_name="MonitorEngine",
+                        description=(
+                            f"MonitorEngine v{APP_VERSION} started active collection "
+                            f"(Windows boot: {session.windows_boot_utc}, service_mode={self.service_mode})"
+                        ),
+                        status="started",
+                        provenance=DataProvenance.MEASURED,
+                    )
+                ],
+            )
+            self.db.insert_engine_log(
+                session_id=self.session_id,
+                timestamp_utc=session.engine_start_utc,
+                timestamp_ns=start_ns,
+                level="INFO",
+                component="engine",
+                message=f"Engine started (session={self.session_id}, service_mode={self.service_mode})",
+            )
+
+            self.collector.initialize()
+            if self.config.engine.enable_etw:
+                self.etw_monitor.start()
+                self.collector.processes.set_etw_active(self.etw_monitor.is_running)
+                try:
+                    self.db.insert_etw_stats(self.session_id, self.etw_monitor.build_stats_record())
+                except Exception as exc:
+                    logger.warning("Failed to persist initial etw_stats: %s", exc)
+            if self.config.engine.enable_event_log:
+                cursors = self.db.get_last_system_event_record_ids()
+                self.event_monitor.initialize(initial_cursors=cursors)
+                # Kick off initial non-blocking Windows Event Log query
+                self.event_monitor.poll_nonblocking()
+
+            if self._enable_ipc:
+                from engine.ipc_server import ReadOnlyIpcServer
+
+                self._ipc_server = ReadOnlyIpcServer(
+                    snapshot_provider=self.get_status_snapshot,
+                    pipe_name=self.config.engine.ipc_pipe_name,
+                    sddl=self.config.engine.ipc_sddl,
+                )
+                if not self._ipc_server.start():
+                    logger.warning(
+                        "Read-only IPC Named Pipe '%s' failed to start; continuing telemetry collection",
+                        self.config.engine.ipc_pipe_name,
+                    )
+                    self._ipc_server = None
+
+            now_mono = time.monotonic()
+            self._last_flush_mono = now_mono
+            self._last_cleanup_mono = now_mono
+            self._last_etw_stats_mono = now_mono
+            self._started = True
+            logger.info(
+                "MonitorEngine v%s started | session=%s | db=%s | interval=%.1fs | service_mode=%s",
+                APP_VERSION,
+                self.session_id,
+                self.config.resolved_db_path,
+                self.config.engine.sample_interval_seconds,
+                self.service_mode,
+            )
+        except Exception:
+            if self._ipc_server is not None:
+                try:
+                    self._ipc_server.stop()
+                except Exception:
+                    pass
+                self._ipc_server = None
+            if self.config.engine.enable_etw:
+                try:
+                    self.etw_monitor.stop()
+                except Exception:
+                    pass
             try:
-                self.db.insert_etw_stats(self.session_id, self.etw_monitor.build_stats_record())
-            except Exception as exc:
-                logger.warning("Failed to persist initial etw_stats: %s", exc)
-        if self.config.engine.enable_event_log:
-            cursors = self.db.get_last_system_event_record_ids()
-            self.event_monitor.initialize(initial_cursors=cursors)
-            # Kick off initial non-blocking Windows Event Log query
-            self.event_monitor.poll_nonblocking()
-        now_mono = time.monotonic()
-        self._last_flush_mono = now_mono
-        self._last_cleanup_mono = now_mono
-        self._last_etw_stats_mono = now_mono
-        self._started = True
-        logger.info(
-            "MonitorEngine v%s started | session=%s | db=%s | interval=%.1fs",
-            APP_VERSION,
-            self.session_id,
-            self.config.resolved_db_path,
-            self.config.engine.sample_interval_seconds,
-        )
+                self.event_monitor.shutdown()
+            except Exception:
+                pass
+            try:
+                self.collector.shutdown()
+            except Exception:
+                pass
+            try:
+                self.db.close()
+            except Exception:
+                pass
+            if self._lock_acquired_internally and self._instance_lock is not None:
+                self._instance_lock.release()
+                self._lock_acquired_internally = False
+            raise
 
     def request_stop(self) -> None:
         self._stop_event.set()
@@ -154,7 +371,8 @@ class MonitorEngine:
         try:
             count = self.db.write_batch(self._buffer)
             self._buffer.clear()
-            self._samples_flushed += count
+            with self._snapshot_lock:
+                self._samples_flushed += count
             self._last_flush_mono = time.monotonic()
             return count
         except Exception as exc:
@@ -185,6 +403,13 @@ class MonitorEngine:
 
     def run_step(self) -> TelemetryBatchItem:
         """Collect one tick and flush if buffer/time threshold is reached."""
+        if self._phase_refresh_callback is not None:
+            try:
+                phase_ov, boot_done = self._phase_refresh_callback()
+                self.collector.set_phase_override(phase_ov, mark_boot_completed=boot_done)
+            except Exception as exc:
+                logger.debug("Phase refresh callback warning: %s", exc)
+
         if self.config.engine.enable_etw:
             self.etw_monitor.maybe_reconnect()
             self.collector.processes.set_etw_active(self.etw_monitor.is_running)
@@ -197,7 +422,9 @@ class MonitorEngine:
                 item.process_events.extend(etw_events)
 
         self._buffer.append(item)
-        self._samples_collected += 1
+        with self._snapshot_lock:
+            self._latest_item = item
+            self._samples_collected += 1
 
         now_mono = time.monotonic()
         should_flush = (
@@ -287,6 +514,15 @@ class MonitorEngine:
         if not self._started:
             return
         self._stop_event.set()
+        with self._snapshot_lock:
+            self._service_state = "stopping"
+
+        if self._ipc_server is not None:
+            try:
+                self._ipc_server.stop()
+            except Exception as exc:
+                logger.warning("Error stopping read-only IPC server: %s", exc)
+            self._ipc_server = None
 
         if self.config.engine.enable_etw:
             try:
@@ -321,6 +557,11 @@ class MonitorEngine:
         self.collector.shutdown()
         self.db.close()
         self._started = False
+        with self._snapshot_lock:
+            self._service_state = "stopped"
+        if self._lock_acquired_internally and self._instance_lock is not None:
+            self._instance_lock.release()
+            self._lock_acquired_internally = False
         logger.info(
             "MonitorEngine stopped cleanly | collected=%d | flushed=%d",
             self._samples_collected,
@@ -331,6 +572,7 @@ class MonitorEngine:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Windows System Monitor — MonitorEngine")
     parser.add_argument("--config", type=Path, default=None, help="Path to settings.json")
+    parser.add_argument("--db", type=Path, default=None, help="Optional database path override")
     parser.add_argument(
         "--duration",
         type=float,
@@ -342,12 +584,31 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Also mirror logs to stderr (useful during interactive development)",
     )
+    parser.add_argument(
+        "--no-etw",
+        action="store_true",
+        help="Disable ETW collector (useful when coexisting with active service)",
+    )
+    parser.add_argument(
+        "--etw-session-name",
+        type=str,
+        default=None,
+        help="Optional alternate ETW session name",
+    )
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     config = load_config(config_path=args.config)
+    if args.db is not None:
+        config.storage.database_path = str(args.db)
+        config.ensure_directories()
+    if args.no_etw:
+        config.engine.enable_etw = False
+    if args.etw_session_name:
+        config.engine.etw_session_name = args.etw_session_name
+
     setup_logging(
         log_dir=config.resolved_log_dir,
         level=config.logging.level,
@@ -356,18 +617,32 @@ def main(argv: list[str] | None = None) -> int:
         console=args.console,
     )
 
-    engine = MonitorEngine(config=config)
+    lock = DataDirLock(config.resolved_db_path, mode="cli")
+    lock_res = lock.acquire()
+    if not lock_res.acquired:
+        logger.error(
+            "Cannot start MonitorEngine: data directory '%s' is already locked (%s, win32_error=%d)",
+            lock.data_dir,
+            lock_res.reason,
+            lock_res.win32_error,
+        )
+        return 2
 
-    def _handle_signal(signum: int, _frame: object) -> None:
-        logger.info("Received signal %d; stopping MonitorEngine...", signum)
-        engine.request_stop()
+    try:
+        engine = MonitorEngine(config=config, service_mode=False, instance_lock=lock)
 
-    signal.signal(signal.SIGINT, _handle_signal)
-    if hasattr(signal, "SIGTERM"):
-        signal.signal(signal.SIGTERM, _handle_signal)
+        def _handle_signal(signum: int, _frame: object) -> None:
+            logger.info("Received signal %d; stopping MonitorEngine...", signum)
+            engine.request_stop()
 
-    engine.run(max_duration_seconds=args.duration)
-    return 0
+        signal.signal(signal.SIGINT, _handle_signal)
+        if hasattr(signal, "SIGTERM"):
+            signal.signal(signal.SIGTERM, _handle_signal)
+
+        engine.run(max_duration_seconds=args.duration)
+        return 0
+    finally:
+        lock.release()
 
 
 if __name__ == "__main__":

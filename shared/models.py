@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from shared.constants import (
     AlertSeverity,
     DataProvenance,
+    PowerMetricStatus,
     ProcessEventType,
     SensorStatus,
     SessionPhase,
@@ -75,6 +76,22 @@ class GpuSample:
     fan_status: SensorStatus = SensorStatus.UNAVAILABLE
     active_processes_json: str = "[]"
     provenance: DataProvenance = DataProvenance.MEASURED
+    # Hybrid GPU v4 optional metadata (adapter_luid is per-boot identity within a session)
+    adapter_luid: str | None = None
+    vendor_id: int | None = None
+    device_id: int | None = None
+    gpu_role: str | None = None
+    runtime_state: str | None = None
+    pnp_power_state: str | None = None
+    pnp_power_semantics: str | None = None
+    shared_mem_used_bytes: int | None = None
+    shared_mem_total_bytes: int | None = None
+    engines_json: str | None = None
+    raw_power_mw: int | None = None
+    power_status: PowerMetricStatus | str | None = None
+    power_anomaly_reason: str | None = None
+    nvml_authorized: bool | None = None
+    pstate: int | None = None
 
 
 @dataclass(slots=True)
@@ -134,6 +151,7 @@ class ProcessSnapshot:
     uptime_seconds: float | None = None
     is_active: bool = True
     provenance: DataProvenance = DataProvenance.MEASURED
+    gpu_usage_by_adapter_json: str | None = None
 
 
 @dataclass(slots=True)
